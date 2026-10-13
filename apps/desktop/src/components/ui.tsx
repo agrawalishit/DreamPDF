@@ -1,0 +1,228 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { XIcon } from './icons';
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+export { cx };
+
+type Variant = 'primary' | 'ghost' | 'outline' | 'danger';
+
+const VARIANTS: Record<Variant, string> = {
+  primary:
+    'bg-accent-600 text-white shadow-sm hover:bg-accent-700 active:bg-accent-700 disabled:bg-tile disabled:text-ink-faint disabled:shadow-none',
+  ghost: 'text-ink hover:bg-hover active:bg-press disabled:text-ink-faint disabled:opacity-60 disabled:hover:bg-transparent',
+  outline:
+    'bg-elevated text-ink ring-1 ring-line-strong ring-inset hover:bg-hover active:bg-press disabled:text-ink-faint disabled:opacity-60',
+  danger: 'text-red-600 hover:bg-red-500/10 active:bg-red-500/15 dark:text-red-400',
+};
+
+export function Button({
+  variant = 'ghost',
+  pressed,
+  className,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; pressed?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cx(
+        'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap',
+        'transition-[background-color,color,box-shadow,transform] duration-150 ease-out enabled:active:scale-[0.97]',
+        'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-500 disabled:cursor-default',
+        VARIANTS[variant],
+        pressed &&
+          'bg-accent-500/12 text-accent-700 hover:bg-accent-500/18 dark:bg-accent-400/15 dark:text-accent-300 dark:hover:bg-accent-400/22',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+/** Icon-only button; `label` is the tooltip and accessible name. */
+export function IconButton({
+  label,
+  className,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; variant?: Variant; pressed?: boolean }) {
+  return <Button aria-label={label} title={label} className={cx('w-8 px-0', className)} {...props} />;
+}
+
+export function Divider() {
+  return <div className="mx-1 h-5 w-px shrink-0 bg-line-strong" />;
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return (
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong border-b-2 bg-elevated px-1 font-sans text-[11px] font-medium text-ink-muted">
+      {children}
+    </kbd>
+  );
+}
+
+/** Closes on outside click / Escape. */
+export function useDismiss(open: boolean, onClose: () => void) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
+  return ref;
+}
+
+export interface MenuItem {
+  label: string;
+  icon?: ReactNode;
+  shortcut?: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}
+
+export function MenuList({ items, onClose }: { items: (MenuItem | 'sep')[]; onClose: () => void }) {
+  return (
+    <div role="menu" className="anim-menu min-w-56 rounded-lg border border-line bg-elevated p-1 shadow-xl shadow-black/15">
+      {items.map((item, i) =>
+        item === 'sep' ? (
+          <div key={i} className="my-1 h-px bg-line" />
+        ) : (
+          <button
+            key={item.label}
+            role="menuitem"
+            type="button"
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+            className={cx(
+              'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]',
+              'disabled:opacity-40 enabled:hover:bg-hover enabled:active:bg-press',
+              item.danger ? 'text-red-600 dark:text-red-400' : 'text-ink',
+            )}
+          >
+            <span className={cx('flex w-4 justify-center', item.danger ? '' : 'text-ink-muted')}>{item.icon}</span>
+            <span className="flex-1">{item.label}</span>
+            {item.shortcut && <span className="text-xs text-ink-faint">{item.shortcut}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}
+
+export function Dialog({
+  title,
+  onClose,
+  children,
+  footer,
+  width = 'max-w-lg',
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+  width?: string;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div
+      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={cx(
+          'anim-pop flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-2xl shadow-black/30',
+          width,
+        )}
+      >
+        <div className="flex items-center justify-between py-3 pr-3 pl-5">
+          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+          <IconButton label="Close" onClick={onClose}>
+            <XIcon width={16} height={16} />
+          </IconButton>
+        </div>
+        <div className="overflow-y-auto px-5 pb-5">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t border-line bg-panel px-5 py-3">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Segmented control (tabs / mutually exclusive options) with a sliding selection pill. */
+export function Segmented<T extends string>({
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  value: T;
+  options: { value: T; label: ReactNode }[];
+  onChange: (v: T) => void;
+  className?: string;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = wrap.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      if (el) setPill({ left: el.offsetLeft, width: el.offsetWidth });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (wrap.current) ro.observe(wrap.current);
+    return () => ro.disconnect();
+  }, [value, options.length]);
+  return (
+    <div
+      ref={wrap}
+      role="radiogroup"
+      className={cx('relative flex rounded-lg bg-canvas p-0.5 ring-1 ring-line ring-inset', className)}
+    >
+      {pill && (
+        <span
+          aria-hidden
+          className="absolute top-0.5 bottom-0.5 rounded-md bg-elevated shadow-sm ring-1 ring-line transition-[left,width] duration-300 ease-[var(--ease-out)]"
+          style={{ left: pill.left, width: pill.width }}
+        />
+      )}
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            'relative flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors duration-200',
+            value === o.value ? 'text-ink' : 'text-ink-muted hover:text-ink',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export const inputClass =
+  'h-9 w-full rounded-md border border-line-strong bg-canvas px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:border-accent-500 focus:ring-2 focus:ring-accent-500/25';
+
+export const labelClass = 'mb-1.5 block text-xs font-medium text-ink-muted';

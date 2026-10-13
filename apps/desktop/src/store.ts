@@ -1,0 +1,499 @@
+import { create } from 'zustand';
+import {
+  DEFAULT_PAGE_NUMBERS,
+  deletePages,
+  insertPages,
+  movePages,
+  newId,
+  pagesOfSource,
+  rotatePages,
+  type Annotation,
+  type ImageFit,
+  type PageNumberOptions,
+  type PageRef,
+  type Source,
+} from '@dreampdf/engine';
+import type { Bookmark } from './lib/fileAccess';
+import { noteTransition } from './lib/viewTransition';
+
+/** Distinct tags so you can tell which file each page came from (shown in merge documents). */
+const FILE_COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#d946ef', '#84cc16', '#f97316'];
+
+export type Dialog = null | 'split' | 'extract' | 'pageNumbers' | 'settings' | 'shortcuts' | 'merge' | 'insert';
+export type View = 'pages' | 'read';
+export type Tool = 'hand' | 'pen' | 'highlighter' | 'line' | 'eraser';
+/** Reader zoom that follows the window: whole width, whole page, or none (manual). */
+export type Fit = 'width' | 'page' | null;
+
+/**
+ * An open tab. `file` = one opened file; `merge` = a document assembled from pages
+ * of several files (the only kind that colour-codes pages by origin).
+ */
+export interface Doc {
+  id: string;
+  kind: 'file' | 'merge';
+  name: string;
+  /** File on disk this document saves to (desktop only). */
+  path?: string;
+  /** The file it was opened from (`file` documents). */
+  sourceId?: string;
+  /** User already agreed to overwrite `path` this session. */
+  overwriteOk?: boolean;
+  pages: PageRef[];
+  past: PageRef[][];
+  future: PageRef[][];
+  /** Changed since it was opened / last saved. */
+  dirty: boolean;
+  view: View;
+  /** Page the reader is on (index into pages). */
+  readIndex: number;
+  /** Page numbers stamped on save/export (and shown live), or none. */
+  numbers?: PageNumberOptions;
+}
+
+/** An in-progress page drag (custom, so it can cross into other documents' tabs). */
+export interface PageDrag {
+  fromDocId: string;
+  pageIds: string[];
+  x: number;
+  y: number;
+  /** Insertion index in the active document, when over the page grid. */
+  insertAt: number | null;
+  /** Sidebar tab under the pointer. */
+  overDocId: string | null;
+}
+
+export interface Toast {
+  id: string;
+  kind: 'info' | 'error' | 'success';
+  text: string;
+}
+
+export const THUMB_MIN = 96;
+export const THUMB_MAX = 320;
+const THUMB_STEP = 32;
+export const ZOOM_MIN = 0.1;
+export const ZOOM_MAX = 6;
+const ZOOM_STEPS = [0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6];
+
+/** Next preset zoom level up or down from `z`. */
+export function nextZoomStep(z: number, dir: 1 | -1): number {
+  return (dir > 0 ? ZOOM_STEPS.find((s) => s > z + 0.001) : [...ZOOM_STEPS].reverse().find((s) => s < z - 0.001)) ?? z;
+}
+
+export const INK_COLORS = ['#e11d48', '#f97316', '#2563eb', '#16a34a', '#7c3aed', '#111827'];
+export const HIGHLIGHT_COLORS = ['#facc15', '#fb923c', '#4ade80', '#22d3ee', '#f472b6', '#a78bfa'];
+export const STROKE_WIDTH = { pen: 2, line: 2, highlighter: 14 } as const;
+
+const PREVIEW_KEY = 'dreampdf.previewOpen';
+const savedPreviewOpen = () => {
+  try {
+    return localStorage.getItem(PREVIEW_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
+
+const PREVIEW_WIDTH_KEY = 'dreampdf.previewWidth';
+export const PREVIEW_MIN = 240;
+export const PREVIEW_MAX = 640;
+const savedPreviewWidth = () => {
+  try {
+    const v = Number(localStorage.getItem(PREVIEW_WIDTH_KEY));
+    if (v >= PREVIEW_MIN && v <= PREVIEW_MAX) return v;
+  } catch {
+    /* storage unavailable */
+  }
+  return 320;
+};
+
+const SIDEBAR_KEY = 'dreampdf.sidebarWidth';
+export const SIDEBAR_MIN = 180;
+export const SIDEBAR_MAX = 480;
+const savedSidebarWidth = () => {
+  try {
+    const v = Number(localStorage.getItem(SIDEBAR_KEY));
+    if (v >= SIDEBAR_MIN && v <= SIDEBAR_MAX) return v;
+  } catch {
+    /* storage unavailable */
+  }
+  return 232;
+};
+
+interface State {
+  sources: Map<string, Source>;
+  /** Original image bytes for image-derived sources, so a new image fit can be re-applied. */
+  images: Record<string, { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' }>;
+  colors: Record<string, string>;
+  docs: Doc[];
+  activeId: string | null;
+  selected: Set<string>;
+  /** Last plainly-clicked page, for shift-click ranges. */
+  anchor: string | null;
+  /** Page the grid should scroll into view (e.g. just inserted). */
+  revealId: string | null;
+  /** Page that briefly glows in the grid (the one just read). Not a selection. */
+  glowId: string | null;
+  drag: PageDrag | null;
+  /** Files from Explorer are being dragged over the window. */
+  fileDragging: boolean;
+  /** Where those files would be inserted (null = they'd open as new tabs). */
+  fileDropAt: number | null;
+
+  // Reader
+  tool: Tool;
+  penColor: string;
+  highlightColor: string;
+  zoom: number;
+  fit: Fit;
+
+  /** Last page-number settings used (the dialog's starting point). */
+  pageNumbers: PageNumberOptions;
+  imageFit: ImageFit;
+  thumbSize: number;
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  sidebarTab: 'files' | 'bookmarks';
+  bookmarks: Bookmark[];
+  /** Right-hand preview + page info panel (pages view). */
+  previewOpen: boolean;
+  previewWidth: number;
+  dialog: Dialog;
+  busy: string | null;
+  toasts: Toast[];
+
+  registerSources(sources: Source[]): void;
+  replaceSource(source: Source): void;
+  rememberImage(sourceId: string, bytes: Uint8Array, mime: 'image/png' | 'image/jpeg'): void;
+  /** One tab per source (with its file path, if known); activates the last one. */
+  openSources(items: { source: Source; path?: string }[]): void;
+  /** New tab from existing pages (merge / images to PDF). */
+  newDoc(kind: Doc['kind'], name: string, pages: PageRef[]): void;
+  closeDoc(id: string): void;
+  activate(id: string): void;
+  setView(view: View, readIndex?: number): void;
+  setReadIndex(i: number): void;
+  setDocFile(id: string, path: string, name: string): void;
+  confirmOverwrite(id: string): void;
+
+  rotate(ids: Set<string>, delta: 90 | -90): void;
+  remove(ids: Set<string>): void;
+  move(ids: Set<string>, beforeId: string | null): void;
+  duplicate(ids: Set<string>): void;
+  /** Insert into the active document and select the new pages. */
+  insert(pages: PageRef[], at: number): void;
+  /** Insert into any document (appends when `at` is null). */
+  insertInto(docId: string, pages: PageRef[], at: number | null): void;
+  setAnnotations(pageId: string, update: (current: Annotation[]) => Annotation[]): void;
+  undo(): void;
+  redo(): void;
+  markSaved(docId: string): void;
+
+  select(id: string, mode: 'single' | 'toggle' | 'range'): void;
+  selectAll(): void;
+  clearSelection(): void;
+  setRevealId(id: string | null): void;
+  setGlowId(id: string | null): void;
+  setDrag(drag: PageDrag | null): void;
+  setFileDrag(dragging: boolean, at: number | null): void;
+
+  setTool(tool: Tool): void;
+  setInkColor(color: string): void;
+  setZoom(zoom: number): void;
+  setFit(fit: Fit): void;
+
+  /** Turn page numbers on (with options) or off for a document. */
+  setDocNumbers(docId: string, opts: PageNumberOptions | null): void;
+  setImageFit(fit: ImageFit): void;
+  setThumbSize(px: number): void;
+  stepThumbSize(direction: 1 | -1): void;
+  setSidebarOpen(open: boolean): void;
+  setSidebarWidth(px: number): void;
+  setSidebarTab(tab: 'files' | 'bookmarks'): void;
+  setBookmarks(list: Bookmark[]): void;
+  setPreviewOpen(open: boolean): void;
+  setPreviewWidth(px: number): void;
+  setDialog(d: Dialog): void;
+  setBusy(msg: string | null): void;
+  toast(kind: Toast['kind'], text: string): void;
+  dismissToast(id: string): void;
+}
+
+const HISTORY_LIMIT = 200;
+const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+
+export const useStore = create<State>()((set, get) => {
+  const active = () => get().docs.find((d) => d.id === get().activeId);
+
+  const updateDoc = (id: string, fn: (d: Doc) => Doc) => set({ docs: get().docs.map((d) => (d.id === id ? fn(d) : d)) });
+
+  /** Apply a page change to a document (default: active) and record history. */
+  const commit = (next: PageRef[], docId = get().activeId) => {
+    const doc = get().docs.find((d) => d.id === docId);
+    if (!doc || next === doc.pages) return;
+    updateDoc(doc.id, (d) => ({
+      ...d,
+      pages: next,
+      past: [...d.past, d.pages].slice(-HISTORY_LIMIT),
+      future: [],
+      dirty: true,
+      readIndex: Math.min(d.readIndex, Math.max(0, next.length - 1)),
+    }));
+    pruneSelection();
+  };
+
+  const pruneSelection = () => {
+    const live = new Set(active()?.pages.map((p) => p.id));
+    const sel = get().selected;
+    if ([...sel].some((id) => !live.has(id))) set({ selected: new Set([...sel].filter((id) => live.has(id))) });
+  };
+
+  const addDoc = (doc: Doc) => set({ docs: [...get().docs, doc], activeId: doc.id, selected: new Set(), anchor: null });
+
+  return {
+    sources: new Map(),
+    images: {},
+    colors: {},
+    docs: [],
+    activeId: null,
+    selected: new Set(),
+    anchor: null,
+    revealId: null,
+    glowId: null,
+    drag: null,
+    fileDragging: false,
+    fileDropAt: null,
+
+    tool: 'hand',
+    penColor: INK_COLORS[0]!,
+    highlightColor: HIGHLIGHT_COLORS[0]!,
+    zoom: 1,
+    fit: 'width',
+
+    pageNumbers: DEFAULT_PAGE_NUMBERS,
+    imageFit: 'a4',
+    thumbSize: 168,
+    sidebarOpen: window.innerWidth >= 900,
+    sidebarWidth: savedSidebarWidth(),
+    sidebarTab: 'files',
+    bookmarks: [],
+    previewOpen: savedPreviewOpen() && window.innerWidth >= 1100,
+    previewWidth: savedPreviewWidth(),
+    dialog: null,
+    busy: null,
+    toasts: [],
+
+    registerSources(newSources) {
+      const sources = new Map(get().sources);
+      const colors = { ...get().colors };
+      newSources.forEach((s) => {
+        sources.set(s.id, s);
+        colors[s.id] ??= FILE_COLORS[Object.keys(colors).length % FILE_COLORS.length]!;
+      });
+      set({ sources, colors });
+    },
+
+    replaceSource(source) {
+      const sources = new Map(get().sources);
+      sources.set(source.id, source);
+      set({ sources });
+    },
+
+    rememberImage: (sourceId, bytes, mime) => set({ images: { ...get().images, [sourceId]: { bytes, mime } } }),
+
+    openSources(items) {
+      if (items.length === 0) return;
+      get().registerSources(items.map((i) => i.source));
+      for (const { source: s, path } of items) {
+        addDoc({
+          id: newId('doc'),
+          kind: 'file',
+          name: s.name,
+          path,
+          sourceId: s.id,
+          pages: pagesOfSource(s),
+          past: [],
+          future: [],
+          dirty: false,
+          view: 'pages',
+          readIndex: 0,
+        });
+      }
+    },
+
+    newDoc(kind, name, pages) {
+      addDoc({ id: newId('doc'), kind, name, pages, past: [], future: [], dirty: true, view: 'pages', readIndex: 0 });
+    },
+
+    closeDoc(id) {
+      const { docs, activeId } = get();
+      const i = docs.findIndex((d) => d.id === id);
+      if (i === -1) return;
+      const rest = docs.filter((d) => d.id !== id);
+      const nextActive = activeId === id ? (rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
+      set({ docs: rest, activeId: nextActive, ...(activeId === id ? { selected: new Set(), anchor: null } : {}) });
+    },
+
+    activate(id) {
+      if (get().activeId === id) return;
+      set({ activeId: id, selected: new Set(), anchor: null });
+    },
+
+    setView(view, readIndex) {
+      const doc = active();
+      if (!doc || (doc.view === view && readIndex === undefined)) return;
+      const i = Math.min(readIndex ?? doc.readIndex, Math.max(0, doc.pages.length - 1));
+      const page = doc.pages[i];
+      // Remember where the zoom transition starts/ends (the page's card in the grid).
+      if (page) noteTransition(view, page.id);
+      updateDoc(doc.id, (d) => ({ ...d, view, readIndex: i }));
+      // Back in the grid: the page that was being read glows (it isn't selected). The view
+      // transition scrolls it into the middle.
+      if (view === 'pages' && doc.view === 'read' && page) set({ glowId: page.id });
+    },
+
+    setReadIndex(i) {
+      const doc = active();
+      if (doc && doc.readIndex !== i) updateDoc(doc.id, (d) => ({ ...d, readIndex: i }));
+    },
+
+    setDocFile: (id, path, name) => updateDoc(id, (d) => ({ ...d, path, name, overwriteOk: true })),
+    confirmOverwrite: (id) => updateDoc(id, (d) => ({ ...d, overwriteOk: true })),
+
+    rotate: (ids, delta) => commit(rotatePages(active()?.pages ?? [], ids, delta)),
+    remove: (ids) => commit(deletePages(active()?.pages ?? [], ids)),
+    move: (ids, beforeId) => commit(movePages(active()?.pages ?? [], ids, beforeId)),
+    duplicate(ids) {
+      // Each copy goes right after its original.
+      commit((active()?.pages ?? []).flatMap((p) => (ids.has(p.id) ? [p, { ...p, id: newId() }] : [p])));
+    },
+    insert(pages, at) {
+      commit(insertPages(active()?.pages ?? [], pages, at));
+      // Highlight what just arrived so it's easy to spot.
+      set({ selected: new Set(pages.map((p) => p.id)), anchor: pages[0]?.id ?? null, revealId: pages[0]?.id ?? null });
+    },
+    insertInto(docId, pages, at) {
+      if (docId === get().activeId) return get().insert(pages, at ?? active()?.pages.length ?? 0);
+      const doc = get().docs.find((d) => d.id === docId);
+      if (doc) commit(insertPages(doc.pages, pages, at ?? doc.pages.length), docId);
+    },
+
+    setAnnotations(pageId, update) {
+      commit(
+        (active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, annotations: update(p.annotations ?? []) } : p)),
+      );
+    },
+
+    undo() {
+      const doc = active();
+      const prev = doc?.past.at(-1);
+      if (!doc || !prev) return;
+      updateDoc(doc.id, (d) => ({ ...d, pages: prev, past: d.past.slice(0, -1), future: [d.pages, ...d.future], dirty: true }));
+      pruneSelection();
+    },
+
+    redo() {
+      const doc = active();
+      const next = doc?.future[0];
+      if (!doc || !next) return;
+      updateDoc(doc.id, (d) => ({ ...d, pages: next, future: d.future.slice(1), past: [...d.past, d.pages], dirty: true }));
+      pruneSelection();
+    },
+
+    markSaved: (docId) => updateDoc(docId, (d) => ({ ...d, dirty: false })),
+
+    select(id, mode) {
+      const { selected, anchor } = get();
+      const pages = active()?.pages ?? [];
+      if (mode === 'single') {
+        set({ selected: new Set([id]), anchor: id });
+      } else if (mode === 'toggle') {
+        const next = new Set(selected);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        set({ selected: next, anchor: id });
+      } else {
+        const a = pages.findIndex((p) => p.id === (anchor ?? id));
+        const b = pages.findIndex((p) => p.id === id);
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        set({ selected: new Set(pages.slice(Math.max(lo, 0), hi + 1).map((p) => p.id)) });
+      }
+    },
+    selectAll: () => set({ selected: new Set(active()?.pages.map((p) => p.id)) }),
+    clearSelection: () => set({ selected: new Set(), anchor: null }),
+    setRevealId: (revealId) => set({ revealId }),
+    setGlowId: (glowId) => set({ glowId }),
+    setDrag: (drag) => set({ drag }),
+    setFileDrag(fileDragging, fileDropAt) {
+      const s = get();
+      if (s.fileDragging !== fileDragging || s.fileDropAt !== fileDropAt) set({ fileDragging, fileDropAt });
+    },
+
+    setTool: (tool) => set({ tool }),
+    setInkColor(color) {
+      if (get().tool === 'highlighter') set({ highlightColor: color });
+      else set({ penColor: color });
+    },
+    setZoom: (zoom) => set({ zoom: clampZoom(zoom), fit: null }),
+    setFit: (fit) => set({ fit }),
+
+    setDocNumbers(docId, opts) {
+      updateDoc(docId, (d) => ({ ...d, numbers: opts ?? undefined, dirty: true }));
+      if (opts) set({ pageNumbers: opts });
+    },
+    setImageFit: (imageFit) => set({ imageFit }),
+    setThumbSize: (px) => set({ thumbSize: Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, px))) }),
+    stepThumbSize(direction) {
+      const cur = get().thumbSize;
+      // Snap to the step grid so +/- feel consistent after slider use.
+      const next =
+        direction > 0 ? Math.floor(cur / THUMB_STEP + 1) * THUMB_STEP : Math.ceil(cur / THUMB_STEP - 1) * THUMB_STEP;
+      get().setThumbSize(next);
+    },
+    setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+    setSidebarWidth(px) {
+      const w = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, Math.round(px)));
+      set({ sidebarWidth: w });
+      try {
+        localStorage.setItem(SIDEBAR_KEY, String(w));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+    setBookmarks: (bookmarks) => set({ bookmarks }),
+    setPreviewOpen(previewOpen) {
+      set({ previewOpen });
+      try {
+        localStorage.setItem(PREVIEW_KEY, previewOpen ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setPreviewWidth(px) {
+      const w = Math.min(PREVIEW_MAX, Math.max(PREVIEW_MIN, Math.round(px)));
+      set({ previewWidth: w });
+      try {
+        localStorage.setItem(PREVIEW_WIDTH_KEY, String(w));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setDialog: (dialog) => set({ dialog }),
+    setBusy: (busy) => set({ busy }),
+
+    toast(kind, text) {
+      const id = newId('t');
+      set({ toasts: [...get().toasts, { id, kind, text }] });
+      setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4000);
+    },
+    dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
+  };
+});
+
+/** The active document (re-renders when it changes). */
+export const useActiveDoc = () => useStore((s) => s.docs.find((d) => d.id === s.activeId));
+export const getActiveDoc = () => {
+  const s = useStore.getState();
+  return s.docs.find((d) => d.id === s.activeId);
+};

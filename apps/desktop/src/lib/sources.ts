@@ -1,0 +1,71 @@
+import { countPdfPages, imageToPdf, newId, type ImageFit, type Source } from '@dreampdf/engine';
+import type { PickedFile } from './fileAccess';
+
+const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
+
+/**
+ * Turn a picked/dropped file into an engine Source. Images are converted to a
+ * one-page PDF right away, so every document (and annotation) works the same way.
+ * Throws a readable Error if unsupported.
+ */
+export interface Loaded {
+  source: Source;
+  path?: string;
+  /** Original image, when the source was made from one. */
+  image?: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' };
+}
+
+export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<Loaded> {
+  const { name, bytes } = file;
+  const id = newId('src');
+
+  // "%PDF" may be preceded by a little junk; the spec allows it within the first 1 KB.
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+  if (head.includes('%PDF')) {
+    return { source: { id, kind: 'pdf', name, bytes, pageCount: await countPdfPages(bytes, name) }, path: file.path };
+  }
+
+  let image: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null = null;
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) image = { bytes, mime: 'image/png' };
+  else if (startsWith(bytes, [0xff, 0xd8, 0xff])) image = { bytes, mime: 'image/jpeg' };
+  else {
+    // WebP, GIF, BMP, ...: let the browser decode it and re-encode as PNG.
+    const png = await reencodeAsPng(bytes).catch(() => null);
+    if (png) image = { bytes: png, mime: 'image/png' };
+  }
+  if (!image) throw new Error(`"${name}" is not a PDF or a supported image.`);
+
+  const pdf = await imageToPdf(image.bytes, image.mime, imageFit);
+  return { source: { id, kind: 'pdf', name, bytes: pdf, pageCount: 1 }, image };
+}
+
+async function reencodeAsPng(bytes: Uint8Array): Promise<Uint8Array> {
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart]));
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+  if (!blob) throw new Error('encode failed');
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+/** Load many files; returns the ones that worked plus readable errors for the rest. */
+export async function loadSources(
+  files: PickedFile[],
+  imageFit: ImageFit,
+): Promise<{ loaded: Loaded[]; errors: string[] }> {
+  const results = await Promise.allSettled(files.map((f) => loadSource(f, imageFit)));
+  const loaded: Loaded[] = [];
+  const errors: string[] = [];
+  for (const r of results) {
+    if (r.status === 'fulfilled') loaded.push(r.value);
+    else errors.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
+  }
+  return { loaded, errors };
+}
+
+export const stripExtension = (name: string) => name.replace(/\.[^.]+$/, '');
+
+export const isImageName = (name: string) => /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);

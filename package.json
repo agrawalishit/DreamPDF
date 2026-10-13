@@ -1,0 +1,9 @@
+{
+  "name": "dreampdf",
+  "private": true,
+  "version": "0.0.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm run test -w @dreampdf/engine"
+  }
+}

@@ -1,0 +1,275 @@
+import { clonePages, exportPdf, imageToPdf, pagesOfSource, type ImageFit, type PageRef } from '@dreampdf/engine';
+import { invoke } from '@tauri-apps/api/core';
+import { confirmAction } from './lib/confirm';
+import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
+import { renderForPrint } from './lib/print';
+import { loadSources, stripExtension, type Loaded } from './lib/sources';
+import { invalidateSource } from './lib/thumbnails';
+import { getActiveDoc, useStore, type Doc } from './store';
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+async function load(files: PickedFile[]): Promise<Loaded[]> {
+  if (files.length === 0) return [];
+  const s = useStore.getState();
+  s.setBusy(files.length === 1 ? `Opening ${files[0]!.name}…` : `Opening ${files.length} files…`);
+  try {
+    const { loaded, errors } = await loadSources(files, s.imageFit);
+    errors.forEach((e) => s.toast('error', e));
+    s.registerSources(loaded.map((l) => l.source));
+    for (const l of loaded) if (l.image) s.rememberImage(l.source.id, l.image.bytes, l.image.mime);
+    return loaded;
+  } finally {
+    s.setBusy(null);
+  }
+}
+
+async function pick(opts?: { imagesOnly?: boolean }): Promise<PickedFile[]> {
+  try {
+    return await fileAccess.pickFiles(opts);
+  } catch (e) {
+    useStore.getState().toast('error', errorText(e));
+    return [];
+  }
+}
+
+/** Open files as new tabs. */
+export async function openFiles(files: PickedFile[]): Promise<void> {
+  const loaded = await load(files);
+  useStore.getState().openSources(loaded.map((l) => ({ source: l.source, path: l.image ? undefined : l.path })));
+}
+
+export async function pickAndOpen(): Promise<void> {
+  return openFiles(await pick());
+}
+
+/** Insert every page of the files into a document (default: the active one) at `at` (default: end). */
+export async function insertFiles(files: PickedFile[], at?: number, docId?: string): Promise<number> {
+  const loaded = await load(files);
+  const pages = loaded.flatMap((l) => pagesOfSource(l.source));
+  if (pages.length === 0) return 0;
+  const s = useStore.getState();
+  s.insertInto(docId ?? s.activeId ?? '', pages, at ?? null);
+  return pages.length;
+}
+
+export async function pickAndInsert(at?: number, opts?: { imagesOnly?: boolean }): Promise<number> {
+  return insertFiles(await pick(opts), at);
+}
+
+const nextName = (prefix: string) => {
+  const used = new Set(useStore.getState().docs.map((d) => d.name));
+  let n = 1;
+  while (used.has(`${prefix} ${n}`)) n++;
+  return `${prefix} ${n}`;
+};
+
+/** New merge document from the current state of the given open documents, in order. */
+export function startMerge(docIds: string[]): void {
+  const { docs, newDoc } = useStore.getState();
+  const pages = docIds.flatMap((id) => clonePages(docs.find((d) => d.id === id)?.pages ?? []));
+  if (pages.length) newDoc('merge', nextName('Merged'), pages);
+}
+
+/** Pick images and make a new document with one page per image. */
+export async function imagesToPdf(): Promise<void> {
+  const loaded = await load(await pick({ imagesOnly: true }));
+  if (loaded.length === 0) return;
+  useStore.getState().newDoc('merge', nextName('Images'), loaded.flatMap((l) => pagesOfSource(l.source)));
+}
+
+/** Change how images become pages, and rebuild every image page already open. */
+export async function applyImageFit(fit: ImageFit): Promise<void> {
+  const s = useStore.getState();
+  s.setImageFit(fit);
+  for (const [id, img] of Object.entries(s.images)) {
+    const src = useStore.getState().sources.get(id);
+    if (!src) continue;
+    const bytes = await imageToPdf(img.bytes, img.mime, fit);
+    invalidateSource(id);
+    useStore.getState().replaceSource({ ...src, bytes });
+  }
+}
+
+/** A PDF of `pages`, with the active document's page numbers (renumbered for this output). */
+async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
+  const { sources, imageFit } = useStore.getState();
+  return exportPdf(sources, pages, { imageFit, pageNumbers: doc?.numbers });
+}
+
+async function run(label: string, task: () => Promise<string | null>, success: (where: string) => string) {
+  const s = useStore.getState();
+  s.setBusy(label);
+  try {
+    const where = await task();
+    if (where) {
+      s.toast('success', success(where));
+      return where;
+    }
+  } catch (e) {
+    s.toast('error', errorText(e));
+  } finally {
+    s.setBusy(null);
+  }
+  return null;
+}
+
+/** File name based on a document, e.g. "exp8.pdf". */
+export function docFileName(doc: Doc | undefined = getActiveDoc(), suffix = ''): string {
+  if (!doc) return 'document.pdf';
+  const base = doc.kind === 'file' || doc.path ? stripExtension(doc.name) : doc.name;
+  return `${base}${suffix}.pdf`;
+}
+
+/** Save as a new file; the document then saves there from now on. */
+export async function saveCopy(): Promise<void> {
+  const doc = getActiveDoc();
+  if (!doc || doc.pages.length === 0) return;
+  const where = await run(
+    'Building PDF…',
+    async () => fileAccess.saveFile({ name: docFileName(doc, doc.path ? ' (copy)' : ''), bytes: await build(doc.pages, doc) }),
+    (w) => `Saved ${doc.pages.length} pages to ${w}`,
+  );
+  if (!where) return;
+  const s = useStore.getState();
+  s.markSaved(doc.id);
+  if (isTauri()) s.setDocFile(doc.id, where, baseName(where));
+}
+
+/** Save over the document's file (asks once per document), or "save as" if it has none. */
+export async function save(): Promise<void> {
+  const doc = getActiveDoc();
+  if (!doc || doc.pages.length === 0) return;
+  if (!doc.path || !fileAccess.overwrite) return saveCopy();
+  if (!doc.overwriteOk) {
+    const ok = await confirmAction(
+      `Save changes over the original file?\n\n${doc.path}\n\nThe original will be replaced. Use "Save a copy" to keep it.`,
+      'Replace',
+    );
+    if (!ok) return;
+    useStore.getState().confirmOverwrite(doc.id);
+  }
+  const where = await run(
+    'Saving…',
+    async () => fileAccess.overwrite!(doc.path!, await build(doc.pages, doc)),
+    () => `Saved ${doc.name}`,
+  );
+  if (where) useStore.getState().markSaved(doc.id);
+}
+
+/** Open files DreamPDF just wrote, as new tabs (the bytes are already in memory). */
+async function openSaved(files: { name: string; bytes: Uint8Array; path?: string }[]) {
+  await openFiles(files.map((f) => ({ name: f.path ? baseName(f.path) : f.name, bytes: f.bytes, path: f.path })));
+}
+
+/** Given pages as one new PDF, which then opens as a new tab. */
+export async function exportPages(pages: PageRef[], name: string): Promise<boolean> {
+  if (pages.length === 0) return false;
+  let bytes: Uint8Array | null = null;
+  const where = await run(
+    'Building PDF…',
+    async () => fileAccess.saveFile({ name, bytes: (bytes = await build(pages)) }),
+    (w) => `Saved ${pages.length} page${pages.length === 1 ? '' : 's'} to ${w}`,
+  );
+  if (where && bytes) await openSaved([{ name, bytes, path: isTauri() ? where : undefined }]);
+  return !!where;
+}
+
+/** Selected pages of the active document, in order, as a new PDF. */
+export async function exportSelected(): Promise<void> {
+  const { selected } = useStore.getState();
+  const chosen = getActiveDoc()?.pages.filter((p) => selected.has(p.id)) ?? [];
+  await exportPages(chosen, docFileName(undefined, ' (extract)'));
+}
+
+/** One PDF per group (split), each opened as a new tab. `names[i]` is the file name for `groups[i]`. */
+export async function exportGroups(groups: PageRef[][], names: string[]): Promise<boolean> {
+  const files: { name: string; bytes: Uint8Array }[] = [];
+  let paths: (string | undefined)[] = [];
+  const where = await run(
+    `Building ${groups.length} files…`,
+    async () => {
+      for (const [i, g] of groups.entries()) files.push({ name: names[i]!, bytes: await build(g) });
+      const res = await fileAccess.saveMany(files);
+      paths = res?.paths ?? [];
+      return res?.where ?? null;
+    },
+    (w) => `Saved ${groups.length} files to ${w}`,
+  );
+  if (where) await openSaved(files.map((f, i) => ({ ...f, path: paths[i] })));
+  return !!where;
+}
+
+/** Print the active document (as it would be exported) through the Windows print dialog. */
+export async function printActive(): Promise<void> {
+  const doc = getActiveDoc();
+  if (!doc || doc.pages.length === 0) return;
+  const s = useStore.getState();
+  s.setBusy('Preparing pages for printing…');
+  try {
+    // The print view stays in place until the next print (the dialog renders asynchronously).
+    await renderForPrint(await build(doc.pages, doc));
+    s.setBusy(null);
+    if (isTauri()) await invoke('print_system');
+    else window.print();
+  } catch (e) {
+    s.toast('error', errorText(e));
+  } finally {
+    s.setBusy(null);
+  }
+}
+
+// ---- bookmarks ----------------------------------------------------------------
+
+export async function loadBookmarks(): Promise<void> {
+  const list = await fileAccess.bookmarks?.list().catch(() => null);
+  if (list) useStore.getState().setBookmarks(list);
+}
+
+export const isBookmarked = (path: string | undefined) =>
+  !!path && useStore.getState().bookmarks.some((b) => b.path === path);
+
+/** A document opened from DreamPDF's saved copy belongs to the original's bookmark. */
+const bookmarkKey = (path: string) => useStore.getState().bookmarks.find((b) => b.stored === path)?.path ?? path;
+
+/** Bookmark the document's file, or remove the bookmark. */
+export async function toggleBookmark(docPath: string): Promise<void> {
+  const path = bookmarkKey(docPath);
+  const bm = fileAccess.bookmarks;
+  if (!bm) return;
+  const s = useStore.getState();
+  try {
+    const on = isBookmarked(path);
+    if (
+      on &&
+      !(await confirmAction(
+        `Remove "${baseName(path)}" from bookmarks?\n\nDreamPDF's saved copy is deleted. Your original file is not touched.`,
+        'Remove',
+      ))
+    ) {
+      return;
+    }
+    s.setBookmarks(await (on ? bm.remove(path) : bm.add(path)));
+    s.toast('info', on ? 'Bookmark removed' : `Bookmarked ${baseName(path)} · a copy is saved in DreamPDF`);
+  } catch (e) {
+    s.toast('error', errorText(e));
+  }
+}
+
+/** Open a bookmarked file (or switch to it if it's already open). */
+export async function openBookmark(path: string): Promise<void> {
+  const bm = fileAccess.bookmarks;
+  if (!bm) return;
+  const s = useStore.getState();
+  const stored = s.bookmarks.find((b) => b.path === path)?.stored;
+  const open = s.docs.find((d) => d.path === path || (stored && d.path === stored));
+  if (open) return s.activate(open.id);
+  try {
+    const file = await bm.open(path);
+    await openFiles(await fileAccess.readOpened([file]));
+    if (file.path !== path) s.toast('info', "The original was moved or deleted, so DreamPDF's saved copy was opened.");
+  } catch (e) {
+    s.toast('error', errorText(e));
+  }
+  loadBookmarks();
+}

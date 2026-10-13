@@ -1,0 +1,196 @@
+import { clonePages } from '@dreampdf/engine';
+import { getActiveDoc, useStore } from '../store';
+
+/**
+ * Custom page dragging (instead of a sortable list) so that:
+ *  - the dragged page stays visible, faded, where it was picked up,
+ *  - other pages don't shift; a line shows where it will land,
+ *  - hovering a document tab in the sidebar opens it, and dropping there copies pages in.
+ */
+
+const START_DISTANCE = 6;
+const TAB_HOVER_MS = 550;
+const EDGE = 64; // px from the grid edge where auto-scroll kicks in
+
+let suppressClick = false;
+/** True right after a drag ends, so the click that follows doesn't change the selection. */
+export const consumeDragClick = () => {
+  const v = suppressClick;
+  suppressClick = false;
+  return v;
+};
+
+const grid = () => document.querySelector<HTMLElement>('[data-page-grid]');
+const scroller = () => document.querySelector<HTMLElement>('[data-page-scroller]');
+
+/** Index in the active document where something dropped at (x, y) would go, or null if not over the grid. */
+export function insertionIndexAt(x: number, y: number): number | null {
+  const sc = scroller();
+  const g = grid();
+  if (!sc || !g) return null;
+  const box = sc.getBoundingClientRect();
+  if (x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
+  const cards = [...g.querySelectorAll<HTMLElement>('[data-page-id]')];
+  if (cards.length === 0) return 0;
+  const rects = cards.map((c) => c.getBoundingClientRect());
+
+  // Group into rows by top edge.
+  const rows: number[][] = [];
+  rects.forEach((r, i) => {
+    const row = rows.find((ix) => Math.abs(rects[ix[0]!]!.top - r.top) < 4);
+    if (row) row.push(i);
+    else rows.push([i]);
+  });
+  let row = rows.find((ix) => y <= rects[ix[0]!]!.bottom + 6) ?? rows.at(-1)!;
+  if (y < rects[rows[0]![0]!]!.top) row = rows[0]!;
+  for (const i of row) {
+    const r = rects[i]!;
+    if (x < r.left + r.width / 2) return i;
+  }
+  return row.at(-1)! + 1;
+}
+
+export function beginPageDrag(e: React.PointerEvent, pageId: string) {
+  if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey) return;
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let started = false;
+  let hoverTimer = 0;
+  let hoverTarget: string | null = null;
+  let raf = 0;
+  let last = { x: startX, y: startY };
+
+  const store = useStore.getState;
+
+  const start = () => {
+    started = true;
+    const s = store();
+    if (!s.selected.has(pageId)) s.select(pageId, 'single');
+    const doc = getActiveDoc();
+    if (!doc) return;
+    const sel = store().selected;
+    s.setDrag({
+      fromDocId: doc.id,
+      pageIds: doc.pages.filter((p) => sel.has(p.id)).map((p) => p.id),
+      x: startX,
+      y: startY,
+      insertAt: null,
+      overDocId: null,
+    });
+    document.body.style.cursor = 'grabbing';
+    autoScroll();
+  };
+
+  const update = (x: number, y: number) => {
+    last = { x, y };
+    const drag = store().drag;
+    if (!drag) return;
+    const el = document.elementFromPoint(x, y);
+    const tab = el?.closest<HTMLElement>('[data-doc-id]');
+    const overDocId = tab?.dataset.docId ?? null;
+
+    // Hovering another document's tab opens it, so the drop can land anywhere inside.
+    if (overDocId !== hoverTarget) {
+      clearTimeout(hoverTimer);
+      hoverTarget = overDocId;
+      if (overDocId && overDocId !== store().activeId) {
+        hoverTimer = window.setTimeout(() => {
+          const s = store();
+          if (s.drag && hoverTarget === overDocId) {
+            s.activate(overDocId);
+            const d = s.docs.find((x) => x.id === overDocId);
+            if (d?.view !== 'pages') s.setView('pages');
+          }
+        }, TAB_HOVER_MS);
+      }
+    }
+    store().setDrag({ ...drag, x, y, overDocId, insertAt: overDocId ? null : insertionIndexAt(x, y) });
+  };
+
+  const autoScroll = () => {
+    const sc = scroller();
+    const drag = store().drag;
+    if (!drag) return;
+    if (sc) {
+      const r = sc.getBoundingClientRect();
+      const inX = last.x >= r.left && last.x <= r.right;
+      let dy = 0;
+      if (inX && last.y < r.top + EDGE) dy = -Math.ceil(((r.top + EDGE - last.y) / EDGE) * 18);
+      else if (inX && last.y > r.bottom - EDGE) dy = Math.ceil(((last.y - (r.bottom - EDGE)) / EDGE) * 18);
+      if (dy) {
+        sc.scrollTop += dy;
+        update(last.x, last.y);
+      }
+    }
+    raf = requestAnimationFrame(autoScroll);
+  };
+
+  const finish = (drop: boolean) => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('keydown', onKey, true);
+    clearTimeout(hoverTimer);
+    cancelAnimationFrame(raf);
+    document.body.style.cursor = '';
+    if (!started) return;
+    suppressClick = true;
+    setTimeout(() => (suppressClick = false), 0);
+    const drag = store().drag;
+    store().setDrag(null);
+    if (drop && drag) complete(drag);
+  };
+
+  const onMove = (ev: PointerEvent) => {
+    if (!started) {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < START_DISTANCE) return;
+      start();
+    }
+    update(ev.clientX, ev.clientY);
+  };
+  const onUp = () => finish(true);
+  const onKey = (ev: KeyboardEvent) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      finish(false);
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('keydown', onKey, true);
+}
+
+/** Apply a finished drag: reorder within the document, or copy into another one. */
+function complete(drag: NonNullable<ReturnType<typeof useStore.getState>['drag']>) {
+  const s = useStore.getState();
+  const from = s.docs.find((d) => d.id === drag.fromDocId);
+  if (!from) return;
+  const ids = new Set(drag.pageIds);
+  const moving = from.pages.filter((p) => ids.has(p.id));
+  if (moving.length === 0) return;
+
+  // Dropped on a tab: copy to the end of that document.
+  if (drag.overDocId) {
+    if (drag.overDocId === drag.fromDocId) return;
+    const target = s.docs.find((d) => d.id === drag.overDocId);
+    s.insertInto(drag.overDocId, clonePages(moving), null);
+    s.toast('success', `Copied ${moving.length} page${moving.length === 1 ? '' : 's'} to ${target?.name}`);
+    return;
+  }
+  if (drag.insertAt === null) return;
+
+  const active = getActiveDoc();
+  if (!active) return;
+  if (active.id === drag.fromDocId) {
+    // Reorder: insert before the first non-moving page at/after the target.
+    const list = active.pages;
+    let i = drag.insertAt;
+    while (i < list.length && ids.has(list[i]!.id)) i++;
+    s.move(ids, list[i]?.id ?? null);
+  } else {
+    // Different document: copy (the original stays where it was).
+    s.insert(clonePages(moving), drag.insertAt);
+    s.toast('success', `Copied ${moving.length} page${moving.length === 1 ? '' : 's'} from ${from.name}`);
+  }
+}

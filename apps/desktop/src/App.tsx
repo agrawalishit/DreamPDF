@@ -1,0 +1,302 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { exportSelected, insertFiles, openFiles, pickAndOpen, printActive, save, saveCopy } from './actions';
+import { confirmAction } from './lib/confirm';
+import { playViewEnter } from './lib/viewTransition';
+import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
+import { getActiveDoc, useActiveDoc, useStore } from './store';
+import { DocToolbar } from './components/DocToolbar';
+import { InsertDialog } from './components/InsertDialog';
+import { MergeDialog } from './components/MergeDialog';
+import { DragGhost, PageGrid } from './components/PageGrid';
+import { PageNumbersDialog } from './components/PageNumbersDialog';
+import { insertionIndexAt } from './components/pageDrag';
+import { ReadView } from './components/ReadView';
+import { SettingsDialog } from './components/SettingsDialog';
+import { Sidebar } from './components/Sidebar';
+import { SplitDialog } from './components/SplitDialog';
+import { PreviewSlot } from './components/PreviewPanel';
+import { TopBar } from './components/TopBar';
+import { BusyOverlay, DropOverlay, EmptyState, SelectionBar, ShortcutsDialog, StatusBar, Toasts } from './components/Overlays';
+
+const isTyping = (t: EventTarget | null) =>
+  t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+
+/** Where dropped files go: next to the page under the pointer, else null (open as new tabs). */
+function dropIndexAt(x: number, y: number): number | null {
+  const doc = getActiveDoc();
+  if (!doc || doc.view !== 'pages') return null;
+  const el = document.elementFromPoint(x, y);
+  if (!el?.closest('[data-page-id]')) return null;
+  return insertionIndexAt(x, y);
+}
+
+/** App-wide shortcuts. The reader handles its own navigation/zoom keys. */
+function useShortcuts() {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      if (e.key === 'F11') {
+        e.preventDefault();
+        toggleFullscreen();
+        return;
+      }
+      if (isTyping(e.target) || s.dialog || s.busy || s.drag) return;
+      const ctrl = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      const doc = getActiveDoc();
+      const reading = doc?.view === 'read';
+      const run = (fn: () => void) => {
+        e.preventDefault();
+        fn();
+      };
+
+      if (ctrl && k === 'z' && !e.shiftKey) run(s.undo);
+      else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) run(s.redo);
+      else if (ctrl && k === 'o') run(() => pickAndOpen());
+      else if (ctrl && k === 's' && e.shiftKey) run(() => saveCopy());
+      else if (ctrl && k === 's') run(() => save());
+      else if (ctrl && k === 'p') run(() => printActive());
+      else if (ctrl && k === 'e') run(() => exportSelected());
+      else if (e.key === '?') run(() => s.setDialog('shortcuts'));
+      else if (reading) return; // the reader handles the rest (incl. Space → back to pages)
+      else if (ctrl && k === 'a') run(s.selectAll);
+      else if (ctrl && k === 'd' && s.selected.size) run(() => s.duplicate(s.selected));
+      else if (!ctrl && k === 'r' && s.selected.size) run(() => s.rotate(s.selected, e.shiftKey ? -90 : 90));
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selected.size) run(() => s.remove(s.selected));
+      else if (e.key === 'Escape') s.clearSelection();
+      else if (e.key === ' ' && doc && doc.pages.length) {
+        // Space: open the reader at the (first) selected page, else where you last were.
+        const i = doc.pages.findIndex((p) => s.selected.has(p.id));
+        run(() => s.setView('read', i >= 0 ? i : undefined));
+      } else if (ctrl && (e.key === '=' || e.key === '+')) run(() => s.stepThumbSize(1));
+      else if (ctrl && e.key === '-') run(() => s.stepThumbSize(-1));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}
+
+/** The user's own preview-panel choice (the auto-collapse doesn't overwrite it). */
+const previewWanted = () => {
+  try {
+    return localStorage.getItem('dreampdf.previewOpen') !== '0';
+  } catch {
+    return true;
+  }
+};
+
+/** F11: the whole screen for DreamPDF (no title bar), F11 again to leave. */
+async function toggleFullscreen() {
+  if (isTauri()) {
+    const w = getCurrentWindow();
+    await w.setFullscreen(!(await w.isFullscreen()));
+  } else if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  } else {
+    await document.documentElement.requestFullscreen();
+  }
+}
+
+const anyDirty = () => useStore.getState().docs.some((d) => d.dirty);
+
+/** Desktop: tray quit, second launches, native file drops. Browser: warn before leaving. */
+function useNativeIntegration() {
+  useEffect(() => {
+    if (!isTauri()) {
+      const onBeforeUnload = (e: BeforeUnloadEvent) => {
+        if (anyDirty()) e.preventDefault();
+      };
+      window.addEventListener('beforeunload', onBeforeUnload);
+      return () => window.removeEventListener('beforeunload', onBeforeUnload);
+    }
+
+    const unlisteners: Promise<() => void>[] = [];
+    const loadPending = () =>
+      fileAccess.launchFiles().then(
+        (files) => openFiles(files),
+        (e) => useStore.getState().toast('error', String(e)),
+      );
+    loadPending();
+
+    // A second launch ("Open with", the shortcut) hands files to this window.
+    unlisteners.push(listen('files-pending', loadPending));
+
+    // Tray → Quit: the only way (besides Task Manager) to really close DreamPDF.
+    unlisteners.push(
+      listen('quit-requested', async () => {
+        if (anyDirty() && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit'))) return;
+        await invoke('quit_app');
+      }),
+    );
+
+    // Files dragged in from Explorer: show where they'd land, then insert or open them.
+    unlisteners.push(
+      getCurrentWebview().onDragDropEvent((event) => {
+        const s = useStore.getState();
+        const p = event.payload;
+        if (p.type === 'enter' || p.type === 'over') {
+          const dpr = window.devicePixelRatio || 1;
+          s.setFileDrag(true, dropIndexAt(p.position.x / dpr, p.position.y / dpr));
+        } else if (p.type === 'leave') {
+          s.setFileDrag(false, null);
+        }
+      }),
+    );
+    unlisteners.push(
+      listen<{ files: OpenedFile[]; x: number; y: number }>('files-dropped', async ({ payload }) => {
+        const s = useStore.getState();
+        const dpr = window.devicePixelRatio || 1;
+        const at = dropIndexAt(payload.x / dpr, payload.y / dpr);
+        s.setFileDrag(false, null);
+        try {
+          const files = await fileAccess.readOpened(payload.files);
+          if (at !== null) await insertFiles(files, at);
+          else await openFiles(files);
+        } catch (e) {
+          s.toast('error', String(e));
+        }
+      }),
+    );
+
+    return () => unlisteners.forEach((u) => u.then((fn) => fn()));
+  }, []);
+}
+
+/**
+ * Collapse the side panels when the window gets narrow, restore them when it widens
+ * again: files panel at 900 px, preview panel at 1100 px.
+ */
+function useAutoSidebar() {
+  useEffect(() => {
+    const width = () => document.documentElement.clientWidth;
+    let wide = width() >= 900;
+    let roomy = width() >= 1100;
+    const onResize = () => {
+      // Only act when crossing a breakpoint, so a manual toggle sticks otherwise.
+      if (width() >= 900 !== wide) {
+        wide = !wide;
+        useStore.getState().setSidebarOpen(wide);
+      }
+      if (width() >= 1100 !== roomy) {
+        roomy = !roomy;
+        useStore.setState({ previewOpen: roomy && previewWanted() });
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+}
+
+/** Only DreamPDF's own right-click menus: no browser "Save as / Refresh / Print". */
+function useNoBrowserContextMenu() {
+  useEffect(() => {
+    const block = (e: MouseEvent) => {
+      if (!isTyping(e.target)) e.preventDefault();
+    };
+    window.addEventListener('contextmenu', block);
+    return () => window.removeEventListener('contextmenu', block);
+  }, []);
+}
+
+/** One view (grid or reader); zooms in/out of the page card when switching between them. */
+function ViewPane({ view, children }: { view: 'pages' | 'read'; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ref.current) playViewEnter(ref.current, view);
+  }, [view]);
+  return (
+    <div ref={ref} className="relative h-full">
+      {children}
+    </div>
+  );
+}
+
+export function App() {
+  const doc = useActiveDoc();
+  const previewOpen = useStore((s) => s.previewOpen);
+  const dialog = useStore((s) => s.dialog);
+  const nativeFileDrag = useStore((s) => s.fileDragging);
+  const [htmlDragging, setHtmlDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const dragging = htmlDragging || nativeFileDrag;
+
+  useShortcuts();
+  useAutoSidebar();
+  useNoBrowserContextMenu();
+  useNativeIntegration();
+
+  const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
+
+  return (
+    <div
+      className="flex h-full flex-col bg-canvas text-ink"
+      // Browser fallback only; the desktop app gets native drag-drop events.
+      onDragEnter={(e) => {
+        if (!isFileDrag(e)) return;
+        dragDepth.current++;
+        setHtmlDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!isFileDrag(e)) return;
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setHtmlDragging(false);
+      }}
+      onDragOver={(e) => {
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={async (e) => {
+        dragDepth.current = 0;
+        setHtmlDragging(false);
+        if (!isFileDrag(e)) return;
+        e.preventDefault();
+        await openFiles(await readBrowserFiles([...e.dataTransfer.files]));
+      }}
+      onDropCapture={() => {
+        dragDepth.current = 0;
+        setHtmlDragging(false);
+      }}
+    >
+      <TopBar />
+      <div className="flex min-h-0 flex-1 px-2 pb-2">
+        <Sidebar />
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel">
+          {doc && <DocToolbar doc={doc} />}
+          <div className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
+            {!doc ? (
+              <EmptyState dragging={dragging} />
+            ) : doc.view === 'read' && doc.pages.length > 0 ? (
+              <ViewPane key={`read-${doc.id}`} view="read">
+                <ReadView doc={doc} />
+              </ViewPane>
+            ) : (
+              <ViewPane key={`pages-${doc.id}`} view="pages">
+                <PageGrid />
+                <SelectionBar />
+              </ViewPane>
+            )}
+            {doc && dragging && <DropOverlay />}
+          </div>
+          {doc && <StatusBar />}
+        </main>
+        <PreviewSlot show={!!doc && doc.view === 'pages' && previewOpen} view={doc?.view} />
+      </div>
+
+      {dialog === 'split' && <SplitDialog />}
+      {dialog === 'extract' && <SplitDialog extract />}
+      {dialog === 'pageNumbers' && <PageNumbersDialog />}
+      {dialog === 'settings' && <SettingsDialog />}
+      {dialog === 'shortcuts' && <ShortcutsDialog />}
+      {dialog === 'merge' && <MergeDialog />}
+      {dialog === 'insert' && <InsertDialog />}
+      <DragGhost />
+      <BusyOverlay />
+      <Toasts />
+    </div>
+  );
+}
