@@ -7,7 +7,7 @@ import { exportSelected, insertFiles, openFiles, pickAndOpen, printActive, save,
 import { confirmAction } from './lib/confirm';
 import { playViewEnter } from './lib/viewTransition';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
-import { getActiveDoc, useActiveDoc, useStore } from './store';
+import { actionTargets, getActiveDoc, useActiveDoc, useStore } from './store';
 import { DocToolbar } from './components/DocToolbar';
 import { InsertDialog } from './components/InsertDialog';
 import { MergeDialog } from './components/MergeDialog';
@@ -49,6 +49,8 @@ function useShortcuts() {
       const k = e.key.toLowerCase();
       const doc = getActiveDoc();
       const reading = doc?.view === 'read';
+      // Selection, else the page in the preview panel.
+      const targets = actionTargets(s);
       const run = (fn: () => void) => {
         e.preventDefault();
         fn();
@@ -64,9 +66,9 @@ function useShortcuts() {
       else if (e.key === '?') run(() => s.setDialog('shortcuts'));
       else if (reading) return; // the reader handles the rest (incl. Space → back to pages)
       else if (ctrl && k === 'a') run(s.selectAll);
-      else if (ctrl && k === 'd' && s.selected.size) run(() => s.duplicate(s.selected));
-      else if (!ctrl && k === 'r' && s.selected.size) run(() => s.rotate(s.selected, e.shiftKey ? -90 : 90));
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && s.selected.size) run(() => s.remove(s.selected));
+      else if (ctrl && k === 'd' && targets.size) run(() => s.duplicate(targets));
+      else if (!ctrl && k === 'r' && targets.size) run(() => s.rotate(targets, e.shiftKey ? -90 : 90));
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && targets.size) run(() => s.remove(targets));
       else if (e.key === 'Escape') s.clearSelection();
       else if (e.key === ' ' && doc && doc.pages.length) {
         // Space: open the reader at the (first) selected page, else where you last were.
@@ -265,7 +267,7 @@ export function App() {
       <TopBar />
       <div className="flex min-h-0 flex-1 px-2 pb-2">
         <Sidebar />
-        <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel">
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card">
           {doc && <DocToolbar doc={doc} />}
           <div className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
             {!doc ? (

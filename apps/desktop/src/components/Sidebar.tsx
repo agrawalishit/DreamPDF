@@ -7,7 +7,7 @@ import { dirName, formatBytes } from '../lib/format';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
 import { BookmarkIcon, FileIcon, FilesIcon, FolderIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
-import { Button, IconButton, MenuList, Segmented, cx, useDismiss, type MenuItem } from './ui';
+import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss, type MenuItem } from './ui';
 
 /** Dragging the edge narrower than this collapses the panel (like ChatGPT / Claude). */
 const COLLAPSE_AT = 120;
@@ -101,7 +101,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
         {/* Full width for the name; it only makes room for the buttons while hovered. */}
         <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-14 group-hover:pr-14">
           <span className={cx('flex items-center gap-1 text-[13px] text-ink', active && 'font-semibold')}>
-            <span className="truncate">{doc.name}</span>
+            <MiddleTruncate text={doc.name} title={doc.path ?? doc.name} />
             {bookmarked && (
               <BookmarkIcon
                 width={11}
@@ -112,7 +112,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
               />
             )}
           </span>
-          <span className="mt-0.5 flex items-center gap-1 overflow-hidden text-[11px] whitespace-nowrap text-ink-faint">
+          <span className="mt-0.5 flex items-center gap-1 overflow-hidden text-xs whitespace-nowrap text-ink-faint">
             {n} page{n === 1 ? '' : 's'}
             {size !== undefined && (
               <>
@@ -193,8 +193,8 @@ function BookmarkRow({ b }: { b: Bookmark }) {
           <BookmarkIcon width={15} height={15} fill="currentColor" />
         </span>
         <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-7 group-hover:pr-7">
-          <span className="block truncate text-[13px] text-ink">{b.name}</span>
-          <span className={cx('mt-0.5 block truncate text-[11px]', b.exists ? 'text-ink-faint' : 'text-amber-600 dark:text-amber-400')}>
+          <MiddleTruncate text={b.name} className="text-[13px] text-ink" />
+          <span className={cx('mt-0.5 block truncate text-xs', b.exists ? 'text-ink-faint' : 'text-amber-600 dark:text-amber-400')}>
             {status}
           </span>
         </span>
@@ -302,7 +302,7 @@ export function Sidebar() {
 
   const section = (title: string, list: Doc[]) => (
     <section className="mb-2">
-      <h2 className="flex h-8 items-center px-4 text-[11px] font-semibold tracking-wide text-ink-faint uppercase">
+      <h2 className="flex h-8 items-center px-4 text-xs font-semibold text-ink-muted">
         {title} <span className="ml-1.5 font-medium tabular-nums">{list.length}</span>
       </h2>
       <ul role="tablist" aria-label={title} className="space-y-0.5 px-1.5">
@@ -322,7 +322,7 @@ export function Sidebar() {
     >
       {/* Fixed-width content so text doesn't reflow while the panel animates. */}
       <div
-        className="@container flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel"
+        className="@container flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card"
         style={{ width: Math.max(shown, SIDEBAR_MIN) }}
       >
         <div className="shrink-0 p-2 pb-1">
@@ -345,7 +345,7 @@ export function Sidebar() {
                   <span className="flex min-w-0 items-center gap-1.5" title="Bookmarks">
                     <BookmarkIcon width={14} height={14} className="shrink-0" />
                     <span className="truncate @max-[12.5rem]:hidden">Bookmarks</span>
-                    {bookmarkCount > 0 && <span className="shrink-0 text-[11px] text-ink-faint tabular-nums">{bookmarkCount}</span>}
+                    {bookmarkCount > 0 && <span className="shrink-0 text-xs text-ink-faint tabular-nums">{bookmarkCount}</span>}
                   </span>
                 ),
               },

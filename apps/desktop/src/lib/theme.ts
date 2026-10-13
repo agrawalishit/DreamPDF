@@ -1,14 +1,25 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export type ThemeSetting = 'system' | 'light' | 'dark';
+export type ThemeName = 'blue' | 'light' | 'dark' | 'warm';
+/** `system` = Blue when Windows is in dark mode, White when it's in light mode. */
+export type ThemeSetting = 'system' | ThemeName;
+
+/** Palettes live in index.css (`[data-theme=...]`); this is what the app needs to know about them. */
+export const THEMES: Record<ThemeName, { label: string; dark: boolean; titleBar: string; titleText: string }> = {
+  blue: { label: 'Blue', dark: true, titleBar: '#0b1120', titleText: '#e6ebf5' },
+  light: { label: 'White', dark: false, titleBar: '#e6ebf3', titleText: '#111827' },
+  dark: { label: 'Dark', dark: true, titleBar: '#0e0f11', titleText: '#ececee' },
+  warm: { label: 'Warm', dark: false, titleBar: '#efe3d5', titleText: '#2a1d14' },
+};
 
 const KEY = 'dreampdf.theme';
+const SETTINGS: ThemeSetting[] = ['system', 'blue', 'light', 'dark', 'warm'];
 
 export function getThemeSetting(): ThemeSetting {
   try {
-    const v = localStorage.getItem(KEY);
-    if (v === 'light' || v === 'dark' || v === 'system') return v;
+    const v = localStorage.getItem(KEY) as ThemeSetting | null;
+    if (v && SETTINGS.includes(v)) return v;
   } catch {
     /* storage unavailable */
   }
@@ -26,18 +37,21 @@ export function setThemeSetting(t: ThemeSetting): void {
 
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
+export const resolveTheme = (t: ThemeSetting): ThemeName => (t === 'system' ? (media.matches ? 'blue' : 'light') : t);
+
 export function applyTheme(): void {
-  const t = getThemeSetting();
-  const dark = t === 'dark' || (t === 'system' && media.matches);
-  document.documentElement.classList.toggle('dark', dark);
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-  // Keep the native Windows title bar in step with the in-app theme.
+  const name = resolveTheme(getThemeSetting());
+  const theme = THEMES[name];
+  const root = document.documentElement;
+  root.dataset.theme = name;
+  root.classList.toggle('dark', theme.dark);
+  root.style.colorScheme = theme.dark ? 'dark' : 'light';
   if ('__TAURI_INTERNALS__' in window) {
+    // Native title bar: light/dark chrome, then the exact colour of the app background (Windows 11).
     getCurrentWindow()
-      .setTheme(t === 'system' ? null : t)
+      .setTheme(theme.dark ? 'dark' : 'light')
       .catch(() => {});
-    // ...and paint the title bar the same colour as the app background (Windows 11).
-    invoke('set_titlebar', dark ? { caption: '#0b1120', text: '#e6ebf5' } : { caption: '#e8edf5', text: '#0f172a' }).catch(() => {});
+    invoke('set_titlebar', { caption: theme.titleBar, text: theme.titleText }).catch(() => {});
   }
 }
 

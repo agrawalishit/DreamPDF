@@ -41,6 +41,7 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
     extract ? toRanges(pages.flatMap((p, i) => (selected.has(p.id) ? [i] : []))) : '',
   );
   const [every, setEvery] = useState(1);
+  const selectionRanges = toRanges(pages.flatMap((p, i) => (selected.has(p.id) ? [i] : [])));
   const docBase = doc ? (doc.kind === 'file' ? stripExtension(doc.name) : doc.name) : 'document';
   // Split: prefix for every part. Extract: the one output file's name.
   const [baseName, setBaseName] = useState(extract ? `${docBase} (extract)` : docBase);
@@ -114,9 +115,20 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
 
       {(extract || mode === 'ranges') && (
         <div className="mb-4">
-          <label className={labelClass} htmlFor="ranges">
-            {extract ? 'Pages to extract' : 'Page ranges (each comma-separated part becomes one file)'}
-          </label>
+          <div className="flex items-end justify-between gap-2">
+            <label className={labelClass} htmlFor="ranges">
+              {extract ? 'Pages to extract' : 'Page ranges (each comma-separated part becomes one file)'}
+            </label>
+            {selectionRanges && selectionRanges !== ranges && (
+              <button
+                type="button"
+                onClick={() => setRanges(selectionRanges)}
+                className="mb-1.5 shrink-0 text-xs font-medium text-accent-600 hover:underline dark:text-accent-300"
+              >
+                Use selection ({selected.size})
+              </button>
+            )}
+          </div>
           <input
             id="ranges"
             autoFocus

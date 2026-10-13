@@ -109,7 +109,7 @@ export function InsertDialog() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13px] text-ink">{d.name}</span>
-                  <span className="block text-[11px] text-ink-faint">
+                  <span className="block text-xs text-ink-faint">
                     {d.id === target.id ? 'this document · ' : ''}
                     {d.pages.length} pages
                   </span>
@@ -156,7 +156,7 @@ export function InsertDialog() {
                       </span>
                     )}
                   </span>
-                  <span className={cx('mt-1 text-[11px] tabular-nums', on ? 'font-semibold text-accent-600 dark:text-accent-300' : 'text-ink-muted')}>
+                  <span className={cx('mt-1 text-xs tabular-nums', on ? 'font-semibold text-accent-600 dark:text-accent-300' : 'text-ink-muted')}>
                     {i + 1}
                   </span>
                 </button>

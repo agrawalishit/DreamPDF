@@ -4,27 +4,67 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Semantic surface tokens. The app background (`canvas`) also colours the native
- * title bar (see lib/theme.ts), and panels sit on it as rounded cards.
+ * Themes. `data-theme` on <html> picks the palette; the dark ones also get the `dark`
+ * class (for `dark:` variants). The app background (`canvas`) also colours the native
+ * title bar (lib/theme.ts), and panels sit on it as rounded cards.
+ * Text tokens keep WCAG AA contrast on `panel`: ink-muted >= 7:1, ink-faint >= 4.5:1.
  */
-:root {
-  --canvas: #e8edf5; /* app background behind the panels (= title bar) */
-  --panel: #ffffff; /* panels: files, pages, preview, header */
-  --sunken: #f3f6fb; /* page grid / reader backdrop inside a panel */
+
+/* White (default light): cool off-white backdrop, crisp white cards with a soft shadow. */
+:root,
+[data-theme='light'] {
+  --canvas: #e6ebf3; /* app background behind the panels (= title bar) */
+  --panel: #ffffff; /* panels: files, pages, preview */
+  --sunken: #f2f5fa; /* page grid / reader backdrop inside a panel */
   --elevated: #ffffff; /* menus, dialogs, floating bars */
-  --tile: #e9eef6;
-  --tile-hover: #dfe6f1;
-  --line: #dde3ed;
-  --line-strong: #c9d2e0;
-  --ink: #0f172a;
-  --ink-muted: #4b5870;
-  --ink-faint: #8693a8;
+  --tile: #e8edf5;
+  --tile-hover: #dde4ef;
+  --line: #dbe2ec;
+  --line-strong: #c3cddb;
+  --ink: #111827;
+  --ink-muted: #3f4a5e;
+  --ink-faint: #5f6b80;
   --hover: rgb(37 99 235 / 0.07);
   --press: rgb(37 99 235 / 0.12);
   --glow: rgb(59 130 246 / 0.55);
+  --card-shadow: 0 1px 2px rgb(15 23 42 / 0.06), 0 4px 16px -6px rgb(15 23 42 / 0.1);
+  --accent-50: oklch(0.97 0.02 255);
+  --accent-100: oklch(0.93 0.05 255);
+  --accent-300: oklch(0.8 0.11 255);
+  --accent-400: oklch(0.71 0.16 256);
+  --accent-500: oklch(0.63 0.2 259);
+  --accent-600: oklch(0.56 0.22 262);
+  --accent-700: oklch(0.49 0.21 264);
 }
 
-.dark {
+/* Warm: cream and sand with an orange accent. */
+[data-theme='warm'] {
+  --canvas: #efe3d5;
+  --panel: #fffaf4;
+  --sunken: #f8efe5;
+  --elevated: #fffcf8;
+  --tile: #f1e5d7;
+  --tile-hover: #e9d9c7;
+  --line: #ebdccb;
+  --line-strong: #dbc5ad;
+  --ink: #2a1d14;
+  --ink-muted: #5c4434;
+  --ink-faint: #7e6352;
+  --hover: rgb(234 88 12 / 0.07);
+  --press: rgb(234 88 12 / 0.12);
+  --glow: rgb(249 115 22 / 0.55);
+  --card-shadow: 0 1px 2px rgb(66 32 6 / 0.06), 0 4px 16px -6px rgb(66 32 6 / 0.12);
+  --accent-50: oklch(0.97 0.02 60);
+  --accent-100: oklch(0.93 0.05 58);
+  --accent-300: oklch(0.82 0.11 55);
+  --accent-400: oklch(0.74 0.15 50);
+  --accent-500: oklch(0.67 0.18 46);
+  --accent-600: oklch(0.6 0.18 43);
+  --accent-700: oklch(0.52 0.16 40);
+}
+
+/* Blue: deep navy with a bright blue accent. */
+[data-theme='blue'] {
   --canvas: #0b1120;
   --panel: #111a2c;
   --sunken: #0e1626;
@@ -34,11 +74,42 @@
   --line: #1d2940;
   --line-strong: #2a3a5a;
   --ink: #e6ebf5;
-  --ink-muted: #9eabc3;
-  --ink-faint: #67769a;
+  --ink-muted: #aab6cc;
+  --ink-faint: #8592b0;
   --hover: rgb(120 160 255 / 0.08);
   --press: rgb(120 160 255 / 0.14);
   --glow: rgb(96 165 250 / 0.7);
+  --card-shadow: none;
+}
+
+/* Dark: neutral graphite, so only the pages carry colour. */
+[data-theme='dark'] {
+  --canvas: #0e0f11;
+  --panel: #18191c;
+  --sunken: #141518;
+  --elevated: #222327;
+  --tile: #202125;
+  --tile-hover: #292a2f;
+  --line: #27282d;
+  --line-strong: #383a40;
+  --ink: #ececee;
+  --ink-muted: #b4b6bd;
+  --ink-faint: #8c8f98;
+  --hover: rgb(255 255 255 / 0.06);
+  --press: rgb(255 255 255 / 0.1);
+  --glow: rgb(96 165 250 / 0.65);
+  --card-shadow: none;
+}
+
+[data-theme='blue'],
+[data-theme='dark'] {
+  --accent-50: oklch(0.97 0.02 255);
+  --accent-100: oklch(0.93 0.05 255);
+  --accent-300: oklch(0.8 0.11 255);
+  --accent-400: oklch(0.71 0.16 256);
+  --accent-500: oklch(0.63 0.2 259);
+  --accent-600: oklch(0.56 0.22 262);
+  --accent-700: oklch(0.49 0.21 264);
 }
 
 @theme inline {
@@ -55,17 +126,18 @@
   --color-ink-faint: var(--ink-faint);
   --color-hover: var(--hover);
   --color-press: var(--press);
+  --color-accent-50: var(--accent-50);
+  --color-accent-100: var(--accent-100);
+  --color-accent-300: var(--accent-300);
+  --color-accent-400: var(--accent-400);
+  --color-accent-500: var(--accent-500);
+  --color-accent-600: var(--accent-600);
+  --color-accent-700: var(--accent-700);
+  --shadow-card: var(--card-shadow);
 }
 
 @theme {
   --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  --color-accent-50: oklch(0.97 0.02 255);
-  --color-accent-100: oklch(0.93 0.05 255);
-  --color-accent-300: oklch(0.8 0.11 255);
-  --color-accent-400: oklch(0.71 0.16 256);
-  --color-accent-500: oklch(0.63 0.2 259);
-  --color-accent-600: oklch(0.56 0.22 262);
-  --color-accent-700: oklch(0.49 0.21 264);
 }
 
 html,

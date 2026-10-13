@@ -96,7 +96,7 @@ export function Thumb({
       ) : (
         <div
           className={cx(
-            'grid place-items-center bg-elevated text-[11px] text-ink-faint ring-1 ring-black/10',
+            'grid place-items-center bg-elevated text-xs text-ink-faint ring-1 ring-black/10',
             !failed && 'animate-pulse',
           )}
           style={{ width: (size - 12) * 0.72, height: size - 12 }}
@@ -207,7 +207,7 @@ export const PageCard = memo(function PageCard(props: Props) {
         </div>
 
         {page.rotation !== 0 && (
-          <span className="absolute bottom-2 left-1.5 rounded bg-black/70 px-1 text-[10px] font-medium text-white">
+          <span className="absolute bottom-2 left-1.5 rounded bg-black/70 px-1 text-xs font-medium text-white">
             {page.rotation}°
           </span>
         )}

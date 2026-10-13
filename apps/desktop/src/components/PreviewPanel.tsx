@@ -1,12 +1,22 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { exportSelected } from '../actions';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
 import { getDocMeta, type DocMeta } from '../lib/thumbnails';
-import { PREVIEW_MAX, PREVIEW_MIN, useActiveDoc, useStore, type View } from '../store';
+import {
+  PREVIEW_MAX,
+  PREVIEW_MIN,
+  actionTargets,
+  describeTargets,
+  useActionTargets,
+  useActiveDoc,
+  useStore,
+  type View,
+} from '../store';
 import { usePageInfo } from './Annotations';
 import {
   BookIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
@@ -17,55 +27,74 @@ import {
   XIcon,
 } from './icons';
 import { Thumb } from './PageCard';
-import { IconButton, cx } from './ui';
+import { IconButton, MiddleTruncate, cx } from './ui';
 
+const FILE_INFO_KEY = 'dreampdf.fileInfoOpen';
 
-function Card({ title, children, className }: { title?: string; children: ReactNode; className?: string }) {
-  return (
-    <section className={cx('rounded-xl border border-line bg-panel', className)}>
-      {title && <h3 className="px-3.5 pt-3 pb-2 text-xs font-semibold text-ink">{title}</h3>}
-      {children}
-    </section>
-  );
+function Card({ children, className }: { children: ReactNode; className?: string }) {
+  return <section className={cx('rounded-xl border border-line bg-panel shadow-card', className)}>{children}</section>;
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function Row({ label, children, middle }: { label: string; children: ReactNode; middle?: boolean }) {
   if (children === undefined || children === null || children === '') return null;
   return (
     <div className="flex gap-3 py-[3px] text-xs">
       <dt className="w-20 shrink-0 text-ink-faint">{label}</dt>
-      <dd className="min-w-0 flex-1 truncate text-ink" title={typeof children === 'string' ? children : undefined}>
-        {children}
+      <dd className="min-w-0 flex-1 text-ink">
+        {middle && typeof children === 'string' ? (
+          <MiddleTruncate text={children} tail={22} />
+        ) : (
+          <span className="block truncate" title={typeof children === 'string' ? children : undefined}>
+            {children}
+          </span>
+        )}
       </dd>
     </div>
   );
 }
 
-function Action({ label, icon, onClick, tone }: { label: string; icon: ReactNode; onClick: () => void; tone: string }) {
+function Action({ label, icon, onClick, tone, title }: { label: string; icon: ReactNode; onClick: () => void; tone: string; title: string }) {
   return (
     <button
       type="button"
+      title={title}
       onClick={onClick}
-      className="group flex flex-col items-center gap-1.5 rounded-lg bg-tile px-1 pt-2.5 pb-2 text-[11px] text-ink-muted transition-[background-color,transform] duration-150 hover:bg-tile-hover hover:text-ink active:scale-[0.96]"
+      className="group flex min-w-0 flex-col items-center gap-1 rounded-lg bg-tile px-1 py-1.5 text-xs leading-tight text-ink-muted transition-[background-color,transform] duration-150 hover:bg-tile-hover hover:text-ink active:scale-[0.96]"
     >
       <span className={cx('transition-transform duration-200 group-hover:scale-110', tone)}>{icon}</span>
-      {label}
+      <span className="max-w-full truncate">{label}</span>
     </button>
   );
 }
 
+/** Square size that fits the element (for the preview image). */
+function useFitSize(ref: React.RefObject<HTMLElement | null>, max: number) {
+  const [size, setSize] = useState(max);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setSize(Math.max(120, Math.min(max, el.clientHeight - 16)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref, max]);
+  return size;
+}
+
 /**
- * Right-hand panel in the pages view: a large preview of the selected page, quick
- * actions and information about the page and its file. Toggled from the top bar.
+ * Right-hand panel in the pages view: a large preview of the selected page with a short
+ * caption, page actions (same rule as everywhere: selection, else this page) and
+ * collapsible file details. `width` follows the panel live while it's being resized.
  */
-/** `width` follows the panel live while it's being resized. */
 export function PreviewPanel({ width }: { width: number }) {
   const doc = useActiveDoc();
   const selected = useStore((s) => s.selected);
   const sources = useStore((s) => s.sources);
-  const { select, setRevealId, rotate, remove, duplicate, setView, setPreviewOpen } = useStore.getState();
+  const { select, setRevealId, rotate, remove, duplicate, setView, setPreviewOpen, setPreviewId } = useStore.getState();
   const pages = doc?.pages ?? [];
-  const IMAGE = width - 40;
+  const imageBox = useRef<HTMLDivElement>(null);
+  const image = useFitSize(imageBox, width - 40);
 
   // The previewed page follows the selection (first selected), else stays where it was.
   const [index, setIndex] = useState(0);
@@ -83,12 +112,36 @@ export function PreviewPanel({ width }: { width: number }) {
   const source = page ? sources.get(page.sourceId) : undefined;
   const info = usePageInfo(source, page?.pageIndex ?? 0);
 
+  // Tell the rest of the app which page this is (it's the fallback target for page actions).
+  useEffect(() => {
+    setPreviewId(page?.id ?? null);
+  }, [page?.id, setPreviewId]);
+  useEffect(() => () => setPreviewId(null), [setPreviewId]);
+  const targetState = useActionTargets();
+  const targetText = describeTargets(targetState);
+
   const fileSource = doc?.sourceId ? sources.get(doc.sourceId) : undefined;
   const [meta, setMeta] = useState<DocMeta>({});
   useEffect(() => {
     setMeta({});
     if (fileSource) getDocMeta(fileSource).then(setMeta);
   }, [fileSource]);
+
+  const [fileOpen, setFileOpenState] = useState(() => {
+    try {
+      return localStorage.getItem(FILE_INFO_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setFileOpen = (v: boolean) => {
+    setFileOpenState(v);
+    try {
+      localStorage.setItem(FILE_INFO_KEY, v ? '1' : '0');
+    } catch {
+      /* storage unavailable */
+    }
+  };
 
   if (!doc) return null;
 
@@ -99,24 +152,29 @@ export function PreviewPanel({ width }: { width: number }) {
     select(p.id, 'single');
     setRevealId(p.id);
   };
-  /** Actions apply to the selection when this page is part of it, else to this page. */
-  const targets = () => (page && selected.has(page.id) ? selected : new Set(page ? [page.id] : []));
+  const targets = () => actionTargets(useStore.getState());
 
   const vis = info && page ? viewport(info, totalRotation(info, page.rotation)) : null;
   const paper = vis ? describePageSize(vis.width, vis.height) : null;
   const marks = page?.annotations?.length ?? 0;
+  const details = [
+    page?.rotation ? `rotated ${page.rotation}°` : '',
+    marks ? `${marks} mark${marks === 1 ? '' : 's'}` : '',
+    doc.kind === 'merge' && source ? `from ${source.name}, p. ${page!.pageIndex + 1}` : '',
+  ].filter(Boolean);
 
   return (
     <aside aria-label="Page preview" className="anim-fade flex h-full w-full flex-col gap-2 overflow-y-auto">
-      <Card className="shrink-0">
-        <div className="flex items-center justify-between py-2 pr-1.5 pl-3.5">
+      <Card className="flex min-h-[300px] flex-1 flex-col">
+        <div className="flex shrink-0 items-center justify-between py-1.5 pr-1.5 pl-3.5">
           <h3 className="text-xs font-semibold text-ink">Preview</h3>
           <IconButton label="Hide preview panel" className="h-7 w-7" onClick={() => setPreviewOpen(false)}>
             <XIcon width={14} height={14} />
           </IconButton>
         </div>
         <div
-          className="mx-2 grid place-items-center rounded-lg bg-sunken py-2"
+          ref={imageBox}
+          className="mx-2 grid min-h-0 flex-1 place-items-center overflow-hidden rounded-lg bg-sunken"
           onDoubleClick={() => setView('read', i)}
           title="Double-click to read"
         >
@@ -125,7 +183,7 @@ export function PreviewPanel({ width }: { width: number }) {
               key={page.id}
               source={source}
               page={page}
-              size={IMAGE}
+              size={image}
               numbers={doc.numbers && { opts: doc.numbers, index: i, count: pages.length }}
               className="anim-fade"
             />
@@ -133,13 +191,22 @@ export function PreviewPanel({ width }: { width: number }) {
             <p className="py-16 text-xs text-ink-faint">No pages</p>
           )}
         </div>
-        <div className="flex items-center gap-1 px-2 py-2">
+        <div className="shrink-0 px-3.5 pt-2 text-xs leading-snug">
+          <p className="truncate text-ink">
+            {page ? `Page ${i + 1} of ${pages.length}` : 'No pages'}
+            {paper && (
+              <span className="text-ink-muted">
+                {' · '}
+                {paper.name ? `${paper.name} ${paper.orientation.toLowerCase()}` : paper.orientation} · {paper.mm}
+              </span>
+            )}
+          </p>
+          {details.length > 0 && <p className="truncate text-ink-muted first-letter:uppercase">{details.join(' · ')}</p>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1 px-2 pt-1 pb-2">
           <IconButton label="Previous page" className="h-7 w-7" disabled={i <= 0} onClick={() => go(i - 1)}>
             <ChevronLeftIcon width={15} height={15} />
           </IconButton>
-          <span className="min-w-14 text-center text-xs text-ink-muted tabular-nums">
-            {pages.length ? i + 1 : 0} / {pages.length}
-          </span>
           <IconButton label="Next page" className="h-7 w-7" disabled={i >= pages.length - 1} onClick={() => go(i + 1)}>
             <ChevronRightIcon width={15} height={15} />
           </IconButton>
@@ -151,52 +218,66 @@ export function PreviewPanel({ width }: { width: number }) {
       </Card>
 
       {page && (
-        <Card title="Page actions" className="shrink-0">
+        <Card className="shrink-0">
+          <h3 className="flex items-baseline gap-1.5 px-3.5 pt-2.5 pb-2 text-xs font-semibold text-ink">
+            Actions <span className="truncate font-normal text-ink-muted">· {targetText}</span>
+          </h3>
           <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5">
-            <Action label="Rotate left" tone="text-sky-500" icon={<RotateLeftIcon width={18} height={18} />} onClick={() => rotate(targets(), -90)} />
-            <Action label="Rotate right" tone="text-sky-500" icon={<RotateRightIcon width={18} height={18} />} onClick={() => rotate(targets(), 90)} />
-            <Action label="Delete" tone="text-rose-500" icon={<TrashIcon width={18} height={18} />} onClick={() => remove(targets())} />
+            <Action label="Rotate left" title={`Rotate ${targetText} left (Shift+R)`} tone="text-sky-500" icon={<RotateLeftIcon width={17} height={17} />} onClick={() => rotate(targets(), -90)} />
+            <Action label="Rotate right" title={`Rotate ${targetText} right (R)`} tone="text-sky-500" icon={<RotateRightIcon width={17} height={17} />} onClick={() => rotate(targets(), 90)} />
+            <Action label="Delete" title={`Delete ${targetText} (Del)`} tone="text-rose-500" icon={<TrashIcon width={17} height={17} />} onClick={() => remove(targets())} />
             <Action
               label="Extract"
+              title={`Save ${targetText} as a new PDF (Ctrl+E)`}
               tone="text-emerald-500"
-              icon={<ExtractIcon width={18} height={18} />}
+              icon={<ExtractIcon width={17} height={17} />}
               onClick={() => {
-                if (!selected.has(page.id)) select(page.id, 'single');
+                if (!selected.size) select(page.id, 'single');
                 exportSelected();
               }}
             />
-            <Action label="Duplicate" tone="text-violet-500" icon={<CopyIcon width={18} height={18} />} onClick={() => duplicate(targets())} />
-            <Action label="Read" tone="text-amber-500" icon={<BookIcon width={18} height={18} />} onClick={() => setView('read', i)} />
+            <Action label="Duplicate" title={`Duplicate ${targetText} (Ctrl+D)`} tone="text-violet-500" icon={<CopyIcon width={17} height={17} />} onClick={() => duplicate(targets())} />
+            <Action label="Read" title="Open this page in the reader (Space)" tone="text-accent-500" icon={<BookIcon width={17} height={17} />} onClick={() => setView('read', i)} />
           </div>
         </Card>
       )}
 
-      {page && (
-        <Card title="Page info" className="shrink-0">
-          <dl className="px-3.5 pb-3">
-            <Row label="Page">{`${i + 1} of ${pages.length}`}</Row>
-            <Row label="Size">{paper ? (paper.name ? `${paper.name} · ${paper.mm}` : paper.mm) : '…'}</Row>
-            <Row label="Orientation">{paper?.orientation}</Row>
-            <Row label="Rotation">{page.rotation ? `${page.rotation}° (added)` : undefined}</Row>
-            <Row label="Marks">{marks ? String(marks) : undefined}</Row>
-            <Row label="From">{source ? `${source.name} · page ${page.pageIndex + 1}` : undefined}</Row>
+      <Card className="shrink-0">
+        <button
+          type="button"
+          aria-expanded={fileOpen}
+          onClick={() => setFileOpen(!fileOpen)}
+          className="flex w-full items-center gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs hover:bg-hover"
+        >
+          <span className="font-semibold text-ink">File info</span>
+          <span className="min-w-0 flex-1 truncate text-ink-muted">
+            {fileSource ? formatBytes(fileSource.bytes.length) : `${pages.length} pages`}
+            {meta.version ? ` · PDF ${meta.version}` : ''}
+          </span>
+          <ChevronDownIcon
+            width={14}
+            height={14}
+            className={cx('shrink-0 text-ink-muted transition-transform duration-200', fileOpen && 'rotate-180')}
+          />
+        </button>
+        {fileOpen && (
+          <dl className="anim-fade px-3.5 pb-3">
+            <Row label="Name" middle>
+              {doc.name}
+            </Row>
+            <Row label="Pages">{String(pages.length)}</Row>
+            <Row label="Size">{fileSource ? formatBytes(fileSource.bytes.length) : undefined}</Row>
+            <Row label="Location" middle>
+              {doc.path}
+            </Row>
+            <Row label="Title">{meta.title}</Row>
+            <Row label="Author">{meta.author}</Row>
+            <Row label="Created">{meta.created?.toLocaleString()}</Row>
+            <Row label="Made with">{meta.producer ?? meta.creator}</Row>
+            <Row label="PDF version">{meta.version}</Row>
+            <Row label="Numbers">{doc.numbers ? 'Added on save' : undefined}</Row>
           </dl>
-        </Card>
-      )}
-
-      <Card title="File info" className="shrink-0">
-        <dl className="px-3.5 pb-3">
-          <Row label="Name">{doc.name}</Row>
-          <Row label="Pages">{String(pages.length)}</Row>
-          <Row label="Size">{fileSource ? formatBytes(fileSource.bytes.length) : undefined}</Row>
-          <Row label="Location">{doc.path}</Row>
-          <Row label="Title">{meta.title}</Row>
-          <Row label="Author">{meta.author}</Row>
-          <Row label="Created">{meta.created?.toLocaleString()}</Row>
-          <Row label="Made with">{meta.producer ?? meta.creator}</Row>
-          <Row label="PDF version">{meta.version}</Row>
-          <Row label="Numbers">{doc.numbers ? 'Added on save' : undefined}</Row>
-        </dl>
+        )}
       </Card>
     </aside>
   );

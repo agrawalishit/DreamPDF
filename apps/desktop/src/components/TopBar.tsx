@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { exportSelected, imagesToPdf, pickAndOpen, printActive, save, saveCopy } from '../actions';
-import { useActiveDoc, useStore } from '../store';
+import { actionTargets, describeTargets, useActionTargets, useActiveDoc, useStore } from '../store';
 import {
   ChevronDownIcon,
   DownloadIcon,
@@ -57,7 +57,7 @@ function ToolButton({
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        'group flex h-11 min-w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-[11px] font-medium',
+        'group flex h-11 min-w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-xs font-medium',
         'transition-[background-color,color,transform] duration-150 enabled:active:scale-[0.96] disabled:opacity-40',
         pressed ? 'bg-accent-500/14 text-accent-700 dark:text-accent-300' : 'text-ink-muted enabled:hover:bg-hover enabled:hover:text-ink',
       )}
@@ -72,13 +72,10 @@ function ToolButton({
 function Brand() {
   return (
     <div className="mr-1 flex shrink-0 items-center gap-2.5 pl-1">
-      <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-gradient-to-br from-sky-400 via-accent-500 to-indigo-600 text-[15px] font-bold text-white shadow-md shadow-accent-600/30">
+      <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-gradient-to-br from-accent-400 via-accent-500 to-accent-700 text-[15px] font-bold text-white shadow-md shadow-accent-600/30">
         D
       </span>
-      <span className="leading-tight @max-[72rem]:hidden">
-        <span className="block text-[14px] font-semibold text-ink">DreamPDF</span>
-        <span className="block text-[11px] text-ink-faint">Your PDFs. Your computer.</span>
-      </span>
+      <span className="text-[14px] font-semibold text-ink @max-[72rem]:hidden">DreamPDF</span>
     </div>
   );
 }
@@ -102,6 +99,9 @@ export function TopBar() {
   const selectedCount = selected.size;
   const numbersOn = !!doc?.numbers;
   const inPages = doc?.view !== 'read';
+  const targetState = useActionTargets();
+  const targets = inPages ? actionTargets(targetState) : new Set<string>();
+  const targetText = describeTargets(targetState);
 
   const toolItems: (MenuItem | 'sep')[] = [
     { label: 'Merge PDFs…', icon: <MergeIcon width={15} className="text-accent-500" />, onSelect: () => setDialog('merge') },
@@ -130,7 +130,13 @@ export function TopBar() {
         </IconButton>
         <Brand />
 
-        <Button variant="primary" onClick={() => pickAndOpen()} title="Open PDFs or images (Ctrl+O)" className="h-9 px-3">
+        {/* The main call to action only while nothing is open; then Save is the one primary button. */}
+        <Button
+          variant={hasDocs ? 'outline' : 'primary'}
+          onClick={() => pickAndOpen()}
+          title="Open PDFs or images (Ctrl+O)"
+          className="h-9 px-3"
+        >
           <FolderIcon width={16} height={16} />
           <span className="@max-[40rem]:hidden">Open</span>
         </Button>
@@ -153,11 +159,18 @@ export function TopBar() {
             label="Rotate"
             tone="text-sky-500"
             icon={<RotateRightIcon width={18} height={18} />}
-            disabled={!selectedCount || !inPages}
-            onClick={(e) => rotate(selected, e.shiftKey ? -90 : 90)}
-            title="Rotate selected pages right (R) · Shift+click: left"
+            disabled={!targets.size}
+            onClick={(e) => rotate(targets, e.shiftKey ? -90 : 90)}
+            title={targets.size ? `Rotate ${targetText} right (R) · Shift+click: left` : 'Select pages to rotate'}
           />
-          <ToolButton label="Delete" tone="text-rose-500" icon={<TrashIcon width={18} height={18} />} disabled={!selectedCount || !inPages} onClick={() => remove(selected)} title="Delete selected pages (Del)" />
+          <ToolButton
+            label="Delete"
+            tone="text-rose-500"
+            icon={<TrashIcon width={18} height={18} />}
+            disabled={!targets.size}
+            onClick={() => remove(targets)}
+            title={targets.size ? `Delete ${targetText} (Del)` : 'Select pages to delete'}
+          />
           <ToolButton
             label="Numbers"
             tone="text-violet-500"

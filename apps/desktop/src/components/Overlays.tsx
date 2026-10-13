@@ -61,6 +61,21 @@ export function SelectionBar() {
   );
 }
 
+/**
+ * Thumbnail size that fills the grid's width with readable pages: about 240 px each,
+ * sized so the columns use the whole row (no leftover strip).
+ */
+function fitThumbnails() {
+  const el = document.querySelector<HTMLElement>('[data-page-scroller]');
+  if (!el) return;
+  const avail = el.clientWidth - 40; // grid padding
+  const GAP = 8;
+  const CARD_PAD = 12;
+  const cols = Math.max(1, Math.round((avail + GAP) / (240 + CARD_PAD + GAP)));
+  const size = Math.floor((avail - (cols - 1) * GAP) / cols) - CARD_PAD;
+  useStore.getState().setThumbSize(Math.min(THUMB_MAX, size));
+}
+
 /** Bottom bar of the document area: counts / page on the left, zoom on the right. */
 export function StatusBar() {
   const doc = useActiveDoc();
@@ -137,6 +152,9 @@ export function StatusBar() {
         </div>
       ) : (
         <div className="flex items-center gap-1" aria-label="Thumbnail size">
+          <IconButton label="Fit pages to the width" className="h-6 w-6" onClick={fitThumbnails}>
+            <FitWidthIcon width={14} height={14} />
+          </IconButton>
           <IconButton label="Smaller thumbnails (Ctrl+-)" className="h-6 w-6" disabled={thumbSize <= THUMB_MIN} onClick={() => stepThumbSize(-1)}>
             <MinusIcon width={13} height={13} />
           </IconButton>

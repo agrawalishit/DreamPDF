@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useShallow } from 'zustand/react/shallow';
 import {
   DEFAULT_PAGE_NUMBERS,
   deletePages,
@@ -16,8 +17,11 @@ import {
 import type { Bookmark } from './lib/fileAccess';
 import { noteTransition } from './lib/viewTransition';
 
-/** Distinct tags so you can tell which file each page came from (shown in merge documents). */
-const FILE_COLORS = ['#6366f1', '#f59e0b', '#10b981', '#ef4444', '#06b6d4', '#d946ef', '#84cc16', '#f97316'];
+/**
+ * Distinct tags so you can tell which file each page came from (shown in merge documents).
+ * No amber/orange/red: amber means "edited" and bookmarks, red means delete.
+ */
+const FILE_COLORS = ['#6366f1', '#10b981', '#06b6d4', '#d946ef', '#84cc16', '#8b5cf6', '#14b8a6', '#ec4899'];
 
 export type Dialog = null | 'split' | 'extract' | 'pageNumbers' | 'settings' | 'shortcuts' | 'merge' | 'insert';
 export type View = 'pages' | 'read';
@@ -120,7 +124,7 @@ const savedSidebarWidth = () => {
   return 232;
 };
 
-interface State {
+export interface State {
   sources: Map<string, Source>;
   /** Original image bytes for image-derived sources, so a new image fit can be re-applied. */
   images: Record<string, { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' }>;
@@ -134,6 +138,8 @@ interface State {
   revealId: string | null;
   /** Page that briefly glows in the grid (the one just read). Not a selection. */
   glowId: string | null;
+  /** Page shown in the preview panel (while it's open). */
+  previewId: string | null;
   drag: PageDrag | null;
   /** Files from Explorer are being dragged over the window. */
   fileDragging: boolean;
@@ -194,6 +200,7 @@ interface State {
   clearSelection(): void;
   setRevealId(id: string | null): void;
   setGlowId(id: string | null): void;
+  setPreviewId(id: string | null): void;
   setDrag(drag: PageDrag | null): void;
   setFileDrag(dragging: boolean, at: number | null): void;
 
@@ -260,6 +267,7 @@ export const useStore = create<State>()((set, get) => {
     anchor: null,
     revealId: null,
     glowId: null,
+    previewId: null,
     drag: null,
     fileDragging: false,
     fileDropAt: null,
@@ -423,6 +431,7 @@ export const useStore = create<State>()((set, get) => {
     clearSelection: () => set({ selected: new Set(), anchor: null }),
     setRevealId: (revealId) => set({ revealId }),
     setGlowId: (glowId) => set({ glowId }),
+    setPreviewId: (previewId) => get().previewId !== previewId && set({ previewId }),
     setDrag: (drag) => set({ drag }),
     setFileDrag(fileDragging, fileDropAt) {
       const s = get();
@@ -497,3 +506,31 @@ export const getActiveDoc = () => {
   const s = useStore.getState();
   return s.docs.find((d) => d.id === s.activeId);
 };
+
+/**
+ * The one rule for page actions (toolbar, preview panel, keyboard): the selected pages,
+ * or, when nothing is selected, the page shown in the preview panel.
+ */
+export function actionTargets(s: Pick<State, 'selected' | 'previewId' | 'previewOpen' | 'docs' | 'activeId'> = useStore.getState()): Set<string> {
+  if (s.selected.size) return s.selected;
+  const doc = s.docs.find((d) => d.id === s.activeId);
+  if (s.previewOpen && s.previewId && doc?.view === 'pages' && doc.pages.some((p) => p.id === s.previewId)) {
+    return new Set([s.previewId]);
+  }
+  return new Set();
+}
+
+/** "3 selected pages" / "page 5" for tooltips and headings. */
+export function describeTargets(s: Pick<State, 'selected' | 'previewId' | 'previewOpen' | 'docs' | 'activeId'>): string {
+  const t = actionTargets(s);
+  if (s.selected.size) return `${t.size} selected page${t.size === 1 ? '' : 's'}`;
+  const doc = s.docs.find((d) => d.id === s.activeId);
+  const i = doc?.pages.findIndex((p) => t.has(p.id)) ?? -1;
+  return i >= 0 ? `page ${i + 1}` : '';
+}
+
+/** Re-renders when the action targets change. */
+export const useActionTargets = () =>
+  useStore(
+    useShallow((s) => ({ selected: s.selected, previewId: s.previewId, previewOpen: s.previewOpen, docs: s.docs, activeId: s.activeId })),
+  );

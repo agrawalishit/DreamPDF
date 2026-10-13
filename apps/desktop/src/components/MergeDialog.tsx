@@ -64,7 +64,7 @@ function MergeRow({ row, index, doc, onToggle }: { row: Row; index: number; doc:
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-ink">{doc.name}</span>
-        <span className="block text-[11px] text-ink-faint">
+        <span className="block text-xs text-ink-faint">
           {doc.pages.length} page{doc.pages.length === 1 ? '' : 's'}
         </span>
       </span>

@@ -54,7 +54,7 @@ export function Divider() {
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong border-b-2 bg-elevated px-1 font-sans text-[11px] font-medium text-ink-muted">
+    <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border border-line-strong border-b-2 bg-elevated px-1 font-sans text-xs font-medium text-ink-muted">
       {children}
     </kbd>
   );
@@ -226,3 +226,28 @@ export const inputClass =
   'h-9 w-full rounded-md border border-line-strong bg-canvas px-2.5 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:border-accent-500 focus:ring-2 focus:ring-accent-500/25';
 
 export const labelClass = 'mb-1.5 block text-xs font-medium text-ink-muted';
+
+/**
+ * Single-line text that, when too long, is shortened in the middle so the end stays
+ * visible ("3rd_Sem_all…(extract).pdf"): file names often differ only at the end.
+ * The full text is in the tooltip.
+ */
+export function MiddleTruncate({
+  text,
+  tail = 15,
+  className,
+  title = text,
+}: {
+  text: string;
+  tail?: number;
+  className?: string;
+  title?: string;
+}) {
+  const cut = text.length > tail + 4 ? text.length - tail : text.length;
+  return (
+    <span className={cx('flex min-w-0', className)} title={title}>
+      <span className="truncate">{text.slice(0, cut)}</span>
+      {cut < text.length && <span className="shrink-0 whitespace-pre">{text.slice(cut)}</span>}
+    </span>
+  );
+}
