@@ -1,9 +1,12 @@
 import { useEffect, useState, type ReactNode, type SVGProps } from 'react';
 import {
   HIGHLIGHTER_OPACITY,
+  TEXT_ASCENT,
+  TEXT_LINE_HEIGHT,
   pageNumberPosition,
   pageNumberText,
   type Annotation,
+  type Overlay,
   type PageNumberOptions,
   type Source,
 } from '@dreampdf/engine';
@@ -77,7 +80,55 @@ export function PageSvg({
   );
 }
 
-const CSS_FONTS = { sans: 'Helvetica, Arial, sans-serif', serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
+export const CSS_FONTS = { sans: 'Helvetica, Arial, sans-serif', serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
+
+/** Object URLs for overlay pictures (one per picture, however often it's drawn). */
+const pictureUrls = new WeakMap<Uint8Array, string>();
+export function pictureUrl(image: { bytes: Uint8Array; mime: string }): string {
+  let url = pictureUrls.get(image.bytes);
+  if (!url) {
+    url = URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mime }));
+    pictureUrls.set(image.bytes, url);
+  }
+  return url;
+}
+
+/**
+ * Text boxes and pictures placed on a page, drawn inside a `PageSvg` group (PDF user space,
+ * y up). Mirrors `drawOverlays` in the engine: the box is anchored at its bottom-left corner
+ * and turned `angle` degrees counter-clockwise; content is drawn upright inside it.
+ */
+export function OverlayShapes({ overlays }: { overlays: readonly Overlay[] }) {
+  return (
+    <>
+      {overlays.map((o) => (
+        <g key={o.id} transform={`translate(${o.x} ${o.y}) rotate(${o.angle}) scale(1 -1)`} opacity={o.opacity ?? 1}>
+          {o.kind === 'image' && o.image ? (
+            <image href={pictureUrl(o.image)} x={0} y={-o.h} width={o.w} height={o.h} preserveAspectRatio="none" />
+          ) : (
+            (o.text ?? '').split('\n').map((line, i) => {
+              const size = o.size ?? 14;
+              return (
+                <text
+                  key={i}
+                  x={0}
+                  y={-(o.h - size * TEXT_ASCENT - i * size * TEXT_LINE_HEIGHT)}
+                  fontSize={size}
+                  fontFamily={CSS_FONTS[o.font ?? 'sans']}
+                  fontWeight={o.bold ? 700 : 400}
+                  fill={o.color ?? '#000'}
+                  style={{ whiteSpace: 'pre' }}
+                >
+                  {line}
+                </text>
+              );
+            })
+          )}
+        </g>
+      ))}
+    </>
+  );
+}
 
 /**
  * The page number exactly where export will stamp it, drawn over a page whose visible

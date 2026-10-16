@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
-import { XIcon } from './icons';
+import { PinIcon, XIcon } from './icons';
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 export { cx };
@@ -86,34 +86,64 @@ export interface MenuItem {
   onSelect: () => void;
   disabled?: boolean;
   danger?: boolean;
+  /** Small tag after the label, e.g. "Soon". */
+  badge?: string;
+  /** A pin toggle at the end of the row (doesn't close the menu). */
+  pin?: { pinned: boolean; onToggle(): void; label: string };
 }
 
 export function MenuList({ items, onClose }: { items: (MenuItem | 'sep')[]; onClose: () => void }) {
   return (
-    <div role="menu" className="anim-menu min-w-56 rounded-lg border border-line bg-elevated p-1 shadow-xl shadow-black/15">
+    <div
+      role="menu"
+      className="anim-menu max-h-[calc(100vh-5rem)] min-w-56 overflow-y-auto rounded-lg border border-line bg-elevated p-1 shadow-xl shadow-black/15"
+    >
       {items.map((item, i) =>
         item === 'sep' ? (
           <div key={i} className="my-1 h-px bg-line" />
         ) : (
-          <button
-            key={item.label}
-            role="menuitem"
-            type="button"
-            disabled={item.disabled}
-            onClick={() => {
-              onClose();
-              item.onSelect();
-            }}
-            className={cx(
-              'flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]',
-              'disabled:opacity-40 enabled:hover:bg-hover enabled:active:bg-press',
-              item.danger ? 'text-red-600 dark:text-red-400' : 'text-ink',
+          <div key={item.label} className="flex items-center gap-0.5">
+            <button
+              role="menuitem"
+              type="button"
+              disabled={item.disabled}
+              onClick={() => {
+                onClose();
+                item.onSelect();
+              }}
+              className={cx(
+                'flex h-8 min-w-0 flex-1 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]',
+                'disabled:opacity-45 enabled:hover:bg-hover enabled:active:bg-press',
+                item.danger ? 'text-red-600 dark:text-red-400' : 'text-ink',
+              )}
+            >
+              <span className={cx('flex w-4 justify-center', item.danger ? '' : 'text-ink-muted')}>{item.icon}</span>
+              <span className="flex-1 whitespace-nowrap">{item.label}</span>
+              {item.badge && (
+                <span className="rounded-full bg-accent-500/14 px-1.5 py-px text-xs font-semibold whitespace-nowrap text-accent-700 dark:text-accent-300">
+                  {item.badge}
+                </span>
+              )}
+              {item.shortcut && <span className="text-xs text-ink-faint">{item.shortcut}</span>}
+            </button>
+            {item.pin && (
+              <button
+                type="button"
+                aria-pressed={item.pin.pinned}
+                aria-label={item.pin.label}
+                title={item.pin.label}
+                onClick={item.pin.onToggle}
+                className={cx(
+                  'grid h-8 w-8 shrink-0 place-items-center rounded-md transition-colors duration-150',
+                  item.pin.pinned
+                    ? 'bg-accent-500/14 text-accent-600 hover:bg-accent-500/20 dark:text-accent-300'
+                    : 'text-ink-faint hover:bg-hover hover:text-ink',
+                )}
+              >
+                <PinIcon width={14} height={14} fill={item.pin.pinned ? 'currentColor' : 'none'} />
+              </button>
             )}
-          >
-            <span className={cx('flex w-4 justify-center', item.danger ? '' : 'text-ink-muted')}>{item.icon}</span>
-            <span className="flex-1">{item.label}</span>
-            {item.shortcut && <span className="text-xs text-ink-faint">{item.shortcut}</span>}
-          </button>
+          </div>
         ),
       )}
     </div>
@@ -199,7 +229,7 @@ export function Segmented<T extends string>({
       {pill && (
         <span
           aria-hidden
-          className="absolute top-0.5 bottom-0.5 rounded-md bg-elevated shadow-sm ring-1 ring-line transition-[left,width] duration-300 ease-[var(--ease-out)]"
+          className="absolute top-0.5 bottom-0.5 rounded-md bg-elevated shadow-sm ring-1 ring-accent-500/45 transition-[left,width] duration-300 ease-[var(--ease-out)] dark:bg-accent-400/18"
           style={{ left: pill.left, width: pill.width }}
         />
       )}
@@ -211,8 +241,8 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cx(
-            'relative flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors duration-200',
-            value === o.value ? 'text-ink' : 'text-ink-muted hover:text-ink',
+            'relative flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-200',
+            value === o.value ? 'text-accent-700 dark:text-accent-200' : 'text-ink-muted hover:text-ink',
           )}
         >
           {o.label}

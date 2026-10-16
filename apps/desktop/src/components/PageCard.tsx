@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent }
 import type { PageNumberOptions, PageRef, Source } from '@dreampdf/engine';
 import { totalRotation, viewport } from '../lib/geometry';
 import { getThumbnail, renderWidthFor } from '../lib/thumbnails';
-import { MarkPath, NumberOverlay, PageSvg, usePageInfo } from './Annotations';
+import { MarkPath, NumberOverlay, OverlayShapes, PageSvg, usePageInfo } from './Annotations';
 import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
 import { cx } from './ui';
 
@@ -52,27 +52,31 @@ export function Thumb({
   size,
   className,
   numbers,
+  height = size,
 }: {
   source: Source | undefined;
   page: PageRef;
   size: number;
   className?: string;
   numbers?: ThumbNumbers;
+  /** Box height when it isn't square (the image fits inside size x height). */
+  height?: number;
 }) {
   const { ref, url, failed } = useThumbnail(source, page.pageIndex, size);
   const marks = page.annotations ?? [];
   // Only look up page geometry when there is something to draw over the page.
-  const info = usePageInfo(marks.length || numbers ? source : undefined, page.pageIndex);
+  const objects = page.overlays ?? [];
+  const info = usePageInfo(marks.length || objects.length || numbers ? source : undefined, page.pageIndex);
   // Visible (rotated) page box, sized like the rotated thumbnail image.
   let numberBox: { w: number; h: number; vw: number; vh: number } | null = null;
   if (numbers && info && url) {
     const own = viewport(info, info.rotate);
-    const k = Math.min((size - 12) / own.width, (size - 12) / own.height);
+    const k = Math.min((size - 12) / own.width, (height - 12) / own.height);
     const vis = viewport(info, totalRotation(info, page.rotation));
     numberBox = { w: vis.width * k, h: vis.height * k, vw: vis.width, vh: vis.height };
   }
   return (
-    <div ref={ref} className={cx('grid place-items-center *:col-start-1 *:row-start-1', className)} style={{ width: size, height: size }}>
+    <div ref={ref} className={cx('grid place-items-center *:col-start-1 *:row-start-1', className)} style={{ width: size, height }}>
       {numbers && numberBox && (
         <div className="pointer-events-none relative z-[1]" style={{ width: numberBox.w, height: numberBox.h }}>
           <NumberOverlay {...numbers} width={numberBox.vw} height={numberBox.vh} />
@@ -83,10 +87,11 @@ export function Thumb({
           className="relative bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200"
           style={{ transform: `rotate(${page.rotation}deg)` }}
         >
-          <img src={url} alt="" draggable={false} className="block" style={{ maxWidth: size - 12, maxHeight: size - 12 }} />
-          {info && marks.length > 0 && (
+          <img src={url} alt="" draggable={false} className="block" style={{ maxWidth: size - 12, maxHeight: height - 12 }} />
+          {info && (marks.length > 0 || objects.length > 0) && (
             // The image is rendered at the page's own rotation; the wrapper adds the extra one.
             <PageSvg info={info} rotation={info.rotate}>
+              <OverlayShapes overlays={objects} />
               {marks.map((a) => (
                 <MarkPath key={a.id} a={a} />
               ))}
@@ -99,7 +104,7 @@ export function Thumb({
             'grid place-items-center bg-elevated text-xs text-ink-faint ring-1 ring-black/10',
             !failed && 'animate-pulse',
           )}
-          style={{ width: (size - 12) * 0.72, height: size - 12 }}
+          style={{ width: Math.min(size - 12, (height - 12) * 0.72), height: height - 12 }}
         >
           {failed ? 'Preview unavailable' : ''}
         </div>

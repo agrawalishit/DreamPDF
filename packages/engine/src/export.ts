@@ -6,11 +6,15 @@ import {
   degrees,
   rgb,
   type PDFFont,
+  type PDFImage,
   type PDFPage,
 } from '@cantoo/pdf-lib';
 import {
   HIGHLIGHTER_OPACITY,
+  TEXT_ASCENT,
+  TEXT_LINE_HEIGHT,
   type Annotation,
+  type Overlay,
   type ExportOptions,
   type ImageFit,
   type NumberFont,
@@ -20,26 +24,18 @@ import {
   type PageRef,
   type Source,
 } from './types';
+import { ExportError, PasswordError } from './errors';
 
 /** A4 in points. */
 const A4: [number, number] = [595.28, 841.89];
 const IMAGE_MARGIN = 24;
-
-export class ExportError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ExportError';
-  }
-}
 
 export async function loadPdf(bytes: Uint8Array, name = 'file'): Promise<PDFDocument> {
   try {
     return await PDFDocument.load(bytes);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (/encrypt/i.test(msg)) {
-      throw new ExportError(`"${name}" is password-protected. Unlock it first.`);
-    }
+    if (/encrypt/i.test(msg)) throw new PasswordError(name, false);
     throw new ExportError(`"${name}" could not be read as a PDF (${msg}).`);
   }
 }
@@ -95,6 +91,7 @@ export async function exportPdf(
     sorted.forEach((idx, k) => pool.set(`${sourceId}:${idx}`, [copies[k] as PDFPage]));
   }
 
+  const embeds: OverlayEmbeds = { images: new Map(), fonts: new Map() };
   for (const ref of pages) {
     const s = getSource(ref.sourceId);
     let page: PDFPage;
@@ -113,12 +110,61 @@ export async function exportPdf(
     if (ref.rotation !== 0) {
       page.setRotation(degrees((page.getRotation().angle + ref.rotation) % 360));
     }
+    if (ref.overlays?.length) await drawOverlays(out, page, ref.overlays, embeds);
     ref.annotations?.forEach((a) => drawAnnotation(page, a));
   }
 
   if (options.pageNumbers) await stampPageNumbers(out, options.pageNumbers);
 
   return out.save();
+}
+
+/** Pictures and fonts embedded once per export, however many pages use them. */
+interface OverlayEmbeds {
+  images: Map<Uint8Array, PDFImage>;
+  fonts: Map<string, PDFFont>;
+}
+
+/** A point on an overlay box (u along its width, v up its height) in page user space. */
+const boxPoint = (o: Overlay, u: number, v: number) => {
+  const a = (o.angle * Math.PI) / 180;
+  return { x: o.x + u * Math.cos(a) - v * Math.sin(a), y: o.y + u * Math.sin(a) + v * Math.cos(a) };
+};
+
+async function drawOverlays(out: PDFDocument, page: PDFPage, overlays: readonly Overlay[], embeds: OverlayEmbeds) {
+  for (const o of overlays) {
+    const opacity = o.opacity ?? 1;
+    if (o.kind === 'image' && o.image) {
+      let img = embeds.images.get(o.image.bytes);
+      if (!img) {
+        img = o.image.mime === 'image/png' ? await out.embedPng(o.image.bytes) : await out.embedJpg(o.image.bytes);
+        embeds.images.set(o.image.bytes, img);
+      }
+      page.drawImage(img, { x: o.x, y: o.y, width: o.w, height: o.h, rotate: degrees(o.angle), opacity });
+    } else if (o.kind === 'text' && o.text) {
+      const key = `${o.font ?? 'sans'}:${o.bold ? 1 : 0}`;
+      let font = embeds.fonts.get(key);
+      if (!font) {
+        font = await out.embedFont(FONTS[o.font ?? 'sans'][o.bold ? 1 : 0]);
+        embeds.fonts.set(key, font);
+      }
+      const size = o.size ?? 14;
+      const color = hexToRgb(o.color ?? '#000000');
+      // The built-in fonts only cover Latin text; anything else would silently vanish.
+      const supported = new Set(font.getCharacterSet());
+      const bad = [...o.text].find((ch) => ch !== '\n' && !supported.has(ch.codePointAt(0)!));
+      if (bad) {
+        throw new ExportError(
+          `The text "${o.text.slice(0, 30)}" has characters the built-in fonts can't show ("${bad}"). Use Latin letters, numbers and common symbols.`,
+        );
+      }
+      o.text.split('\n').forEach((line, i) => {
+        if (!line) return;
+        const p = boxPoint(o, 0, o.h - size * TEXT_ASCENT - i * size * TEXT_LINE_HEIGHT);
+        page.drawText(line, { x: p.x, y: p.y, size, font, color, opacity, rotate: degrees(o.angle) });
+      });
+    }
+  }
 }
 
 function hexToRgb(hex: string) {

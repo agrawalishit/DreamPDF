@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
 import { newId, type Annotation, type PageNumberOptions, type PageRef, type Source } from '@dreampdf/engine';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo } from '../lib/geometry';
 import { getPage, getPageInfo, peekThumbnail } from '../lib/thumbnails';
 import { STROKE_WIDTH, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type Tool } from '../store';
-import { MarkPath, NumberOverlay, PageSvg, pathD } from './Annotations';
+import { MarkPath, NumberOverlay, OverlayShapes, PageSvg, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
 import { cx } from './ui';
 
@@ -249,65 +250,34 @@ export function ReadView({ doc }: { doc: Doc }) {
       const doc = s.docs.find((d) => d.id === s.activeId);
       const i = doc?.readIndex ?? 0;
       const last = (doc?.pages.length ?? 1) - 1;
-      const handled = () => e.preventDefault();
+      const c = comboOf(e);
+      const is = (id: ShortcutId) => matches(c, id);
+      const act = (fn: () => void) => {
+        e.preventDefault();
+        fn();
+      };
 
-      if (e.ctrlKey || e.metaKey) {
-        if (e.key === '=' || e.key === '+') (handled(), zoomAround(nextZoomStep(s.zoom, 1)));
-        else if (e.key === '-') (handled(), zoomAround(nextZoomStep(s.zoom, -1)));
-        else if (e.key === '0') (handled(), fitTo('page'));
-        else if (e.key === '1') (handled(), zoomAround(1));
-        else if (e.key === '2') (handled(), fitTo('width'));
-        return;
-      }
-      switch (e.key) {
-        case 'ArrowDown':
-          handled();
-          el.scrollTop += ARROW_STEP;
-          break;
-        case 'ArrowUp':
-          handled();
-          el.scrollTop -= ARROW_STEP;
-          break;
-        case 'ArrowRight':
-          handled();
-          goTo(Math.min(last, i + 1));
-          break;
-        case 'ArrowLeft':
-          handled();
-          goTo(Math.max(0, i - 1));
-          break;
-        case 'PageDown':
-          handled();
-          el.scrollTop += el.clientHeight * 0.9;
-          break;
-        case 'PageUp':
-          handled();
-          el.scrollTop -= el.clientHeight * 0.9;
-          break;
-        case 'Home':
-          handled();
-          goTo(0);
-          break;
-        case 'End':
-          handled();
-          goTo(last);
-          break;
-        case ' ': {
-          // Space switches back to the page grid (the page just read glows there).
-          handled();
-          s.setView('pages');
-          break;
-        }
-        case 'Escape':
-          if (s.tool !== 'hand') s.setTool('hand');
-          break;
-        default: {
-          const shortcut: Record<string, Tool> = { h: 'hand', p: 'pen', l: 'line', e: 'eraser' };
-          const k = e.key.toLowerCase();
-          if (k === 'm') s.setTool('highlighter');
-          else if (shortcut[k]) s.setTool(shortcut[k]);
-        }
-      }
+      if (is('zoomIn')) act(() => zoomAround(nextZoomStep(s.zoom, 1)));
+      else if (is('zoomOut')) act(() => zoomAround(nextZoomStep(s.zoom, -1)));
+      else if (is('fitPage')) act(() => fitTo('page'));
+      else if (is('actualSize')) act(() => zoomAround(1));
+      else if (is('fitWidth')) act(() => fitTo('width'));
+      else if (is('scrollDown')) act(() => (el.scrollTop += ARROW_STEP));
+      else if (is('scrollUp')) act(() => (el.scrollTop -= ARROW_STEP));
+      else if (is('nextPage')) act(() => goTo(Math.min(last, i + 1)));
+      else if (is('prevPage')) act(() => goTo(Math.max(0, i - 1)));
+      else if (is('screenDown')) act(() => (el.scrollTop += el.clientHeight * 0.9));
+      else if (is('screenUp')) act(() => (el.scrollTop -= el.clientHeight * 0.9));
+      else if (is('firstPage')) act(() => goTo(0));
+      else if (is('lastPage')) act(() => goTo(last));
+      // Back to the page grid (the page just read glows there).
+      else if (is('toggleView')) act(() => s.setView('pages'));
+      else if (is('toolBack') && s.tool !== 'hand') s.setTool('hand');
+      else if (is('toolHand')) s.setTool('hand');
+      else if (is('toolPen')) s.setTool('pen');
+      else if (is('toolHighlighter')) s.setTool('highlighter');
+      else if (is('toolLine')) s.setTool('line');
+      else if (is('toolEraser')) s.setTool('eraser');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -605,6 +575,7 @@ function DrawLayer({
       onPointerUp={onUp}
       onPointerCancel={() => setDraft(null)}
     >
+      {page.overlays && <OverlayShapes overlays={page.overlays} />}
       {marks.map((a) => (
         <MarkPath key={a.id} a={a} />
       ))}

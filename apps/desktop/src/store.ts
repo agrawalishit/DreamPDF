@@ -10,6 +10,8 @@ import {
   rotatePages,
   type Annotation,
   type ImageFit,
+  type LockOptions,
+  type Overlay,
   type PageNumberOptions,
   type PageRef,
   type Source,
@@ -23,7 +25,24 @@ import { noteTransition } from './lib/viewTransition';
  */
 const FILE_COLORS = ['#6366f1', '#10b981', '#06b6d4', '#d946ef', '#84cc16', '#8b5cf6', '#14b8a6', '#ec4899'];
 
-export type Dialog = null | 'split' | 'extract' | 'pageNumbers' | 'settings' | 'shortcuts' | 'merge' | 'insert';
+export type Dialog =
+  | null
+  | 'split'
+  | 'extract'
+  | 'pageNumbers'
+  | 'settings'
+  | 'shortcuts'
+  | 'merge'
+  | 'insert'
+  | 'compress'
+  | 'lock'
+  | 'unlock'
+  | 'toImages'
+  | 'imagesToPdf'
+  | 'crop'
+  | 'enhance'
+  | 'editPage'
+  | 'passport';
 export type View = 'pages' | 'read';
 export type Tool = 'hand' | 'pen' | 'highlighter' | 'line' | 'eraser';
 /** Reader zoom that follows the window: whole width, whole page, or none (manual). */
@@ -53,6 +72,8 @@ export interface Doc {
   readIndex: number;
   /** Page numbers stamped on save/export (and shown live), or none. */
   numbers?: PageNumberOptions;
+  /** Password the file had when opened (or was given); Save and Save a copy keep it. */
+  protection?: LockOptions;
 }
 
 /** An in-progress page drag (custom, so it can cross into other documents' tabs). */
@@ -111,6 +132,36 @@ const savedPreviewWidth = () => {
   return 320;
 };
 
+const RAIL_KEY = 'dreampdf.railOpen';
+const RAIL_WIDTH_KEY = 'dreampdf.railWidth';
+export const RAIL_MIN = 140;
+export const RAIL_MAX = 360;
+const savedRail = () => {
+  try {
+    return localStorage.getItem(RAIL_KEY) !== '0';
+  } catch {
+    return true;
+  }
+};
+const savedRailWidth = () => {
+  try {
+    const v = Number(localStorage.getItem(RAIL_WIDTH_KEY));
+    if (v >= RAIL_MIN && v <= RAIL_MAX) return v;
+  } catch {
+    /* storage unavailable */
+  }
+  return 196;
+};
+
+const PRINT_PIN_KEY = 'dreampdf.printPinned';
+const savedPrintPinned = () => {
+  try {
+    return localStorage.getItem(PRINT_PIN_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 const SIDEBAR_KEY = 'dreampdf.sidebarWidth';
 export const SIDEBAR_MIN = 180;
 export const SIDEBAR_MAX = 480;
@@ -164,6 +215,11 @@ export interface State {
   /** Right-hand preview + page info panel (pages view). */
   previewOpen: boolean;
   previewWidth: number;
+  /** Page thumbnails beside the reader (like Chrome's PDF viewer). */
+  railOpen: boolean;
+  railWidth: number;
+  /** Print button shown next to Save. */
+  printPinned: boolean;
   dialog: Dialog;
   busy: string | null;
   toasts: Toast[];
@@ -172,7 +228,10 @@ export interface State {
   replaceSource(source: Source): void;
   rememberImage(sourceId: string, bytes: Uint8Array, mime: 'image/png' | 'image/jpeg'): void;
   /** One tab per source (with its file path, if known); activates the last one. */
-  openSources(items: { source: Source; path?: string }[]): void;
+  openSources(items: { source: Source; path?: string; protection?: LockOptions }[]): void;
+  /** Move a tab before another one (null = to the end). */
+  moveDoc(id: string, beforeId: string | null): void;
+  setProtection(docId: string, protection: LockOptions | undefined): void;
   /** New tab from existing pages (merge / images to PDF). */
   newDoc(kind: Doc['kind'], name: string, pages: PageRef[]): void;
   closeDoc(id: string): void;
@@ -191,6 +250,14 @@ export interface State {
   /** Insert into any document (appends when `at` is null). */
   insertInto(docId: string, pages: PageRef[], at: number | null): void;
   setAnnotations(pageId: string, update: (current: Annotation[]) => Annotation[]): void;
+  /** Replace a page's text boxes and pictures (page editor), as one undo step. */
+  setOverlays(pageId: string, overlays: Overlay[]): void;
+  /**
+   * Swap pages of the active document for reworked ones (crop, straighten, enhance), as one
+   * undo step. `derived` are the new sources, each mapped to the source it was made from
+   * (it keeps that file's colour).
+   */
+  replacePages(replacements: Map<string, PageRef>, derived: { source: Source; from: string }[]): void;
   undo(): void;
   redo(): void;
   markSaved(docId: string): void;
@@ -220,6 +287,9 @@ export interface State {
   setBookmarks(list: Bookmark[]): void;
   setPreviewOpen(open: boolean): void;
   setPreviewWidth(px: number): void;
+  setPrintPinned(pinned: boolean): void;
+  setRailOpen(open: boolean): void;
+  setRailWidth(px: number): void;
   setDialog(d: Dialog): void;
   setBusy(msg: string | null): void;
   toast(kind: Toast['kind'], text: string): void;
@@ -276,7 +346,7 @@ export const useStore = create<State>()((set, get) => {
     penColor: INK_COLORS[0]!,
     highlightColor: HIGHLIGHT_COLORS[0]!,
     zoom: 1,
-    fit: 'width',
+    fit: 'page',
 
     pageNumbers: DEFAULT_PAGE_NUMBERS,
     imageFit: 'a4',
@@ -287,6 +357,9 @@ export const useStore = create<State>()((set, get) => {
     bookmarks: [],
     previewOpen: savedPreviewOpen() && window.innerWidth >= 1100,
     previewWidth: savedPreviewWidth(),
+    railOpen: savedRail() && window.innerWidth >= 900,
+    railWidth: savedRailWidth(),
+    printPinned: savedPrintPinned(),
     dialog: null,
     busy: null,
     toasts: [],
@@ -312,12 +385,13 @@ export const useStore = create<State>()((set, get) => {
     openSources(items) {
       if (items.length === 0) return;
       get().registerSources(items.map((i) => i.source));
-      for (const { source: s, path } of items) {
+      for (const { source: s, path, protection } of items) {
         addDoc({
           id: newId('doc'),
           kind: 'file',
           name: s.name,
           path,
+          protection,
           sourceId: s.id,
           pages: pagesOfSource(s),
           past: [],
@@ -341,6 +415,18 @@ export const useStore = create<State>()((set, get) => {
       const nextActive = activeId === id ? (rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
       set({ docs: rest, activeId: nextActive, ...(activeId === id ? { selected: new Set(), anchor: null } : {}) });
     },
+
+    moveDoc(id, beforeId) {
+      const docs = get().docs;
+      const doc = docs.find((d) => d.id === id);
+      if (!doc || id === beforeId) return;
+      const rest = docs.filter((d) => d.id !== id);
+      const at = beforeId === null ? rest.length : rest.findIndex((d) => d.id === beforeId);
+      if (at === -1) return;
+      set({ docs: [...rest.slice(0, at), doc, ...rest.slice(at)] });
+    },
+
+    setProtection: (docId, protection) => updateDoc(docId, (d) => ({ ...d, protection, dirty: true })),
 
     activate(id) {
       if (get().activeId === id) return;
@@ -390,6 +476,21 @@ export const useStore = create<State>()((set, get) => {
       commit(
         (active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, annotations: update(p.annotations ?? []) } : p)),
       );
+    },
+
+    setOverlays(pageId, overlays) {
+      commit((active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, overlays: overlays.length ? overlays : undefined } : p)));
+    },
+
+    replacePages(replacements, derived) {
+      const sources = new Map(get().sources);
+      const colors = { ...get().colors };
+      for (const { source, from } of derived) {
+        sources.set(source.id, source);
+        colors[source.id] = colors[from] ?? FILE_COLORS[0]!;
+      }
+      set({ sources, colors });
+      commit((active()?.pages ?? []).map((p) => replacements.get(p.id) ?? p));
     },
 
     undo() {
@@ -484,6 +585,31 @@ export const useStore = create<State>()((set, get) => {
       set({ previewWidth: w });
       try {
         localStorage.setItem(PREVIEW_WIDTH_KEY, String(w));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setPrintPinned(printPinned) {
+      set({ printPinned });
+      try {
+        localStorage.setItem(PRINT_PIN_KEY, printPinned ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setRailOpen(railOpen) {
+      set({ railOpen });
+      try {
+        localStorage.setItem(RAIL_KEY, railOpen ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+    },
+    setRailWidth(px) {
+      const w = Math.min(RAIL_MAX, Math.max(RAIL_MIN, Math.round(px)));
+      set({ railWidth: w });
+      try {
+        localStorage.setItem(RAIL_WIDTH_KEY, String(w));
       } catch {
         /* storage unavailable */
       }

@@ -63,6 +63,32 @@
   --accent-700: oklch(0.52 0.16 40);
 }
 
+/* Mint: soft green-tinted whites with a teal accent. */
+[data-theme='mint'] {
+  --canvas: #dcebe5;
+  --panel: #fbfefd;
+  --sunken: #edf6f2;
+  --elevated: #ffffff;
+  --tile: #e2efe9;
+  --tile-hover: #d3e7de;
+  --line: #d1e3db;
+  --line-strong: #b3cec2;
+  --ink: #0f1f1a;
+  --ink-muted: #34504a;
+  --ink-faint: #536f68;
+  --hover: rgb(13 148 136 / 0.08);
+  --press: rgb(13 148 136 / 0.14);
+  --glow: rgb(20 184 166 / 0.55);
+  --card-shadow: 0 1px 2px rgb(6 50 40 / 0.06), 0 4px 16px -6px rgb(6 50 40 / 0.12);
+  --accent-50: oklch(0.97 0.02 178);
+  --accent-100: oklch(0.93 0.05 178);
+  --accent-300: oklch(0.81 0.1 178);
+  --accent-400: oklch(0.71 0.12 179);
+  --accent-500: oklch(0.6 0.115 180);
+  --accent-600: oklch(0.52 0.1 182);
+  --accent-700: oklch(0.45 0.09 184);
+}
+
 /* Blue: deep navy with a bright blue accent. */
 [data-theme='blue'] {
   --canvas: #0b1120;
@@ -110,6 +136,59 @@
   --accent-500: oklch(0.63 0.2 259);
   --accent-600: oklch(0.56 0.22 262);
   --accent-700: oklch(0.49 0.21 264);
+}
+
+
+/* Midnight: true black (easy on OLED screens) with a violet accent. */
+[data-theme='midnight'] {
+  --canvas: #000000;
+  --panel: #0b0b0d;
+  --sunken: #050506;
+  --elevated: #151518;
+  --tile: #141417;
+  --tile-hover: #1d1d21;
+  --line: #1d1d21;
+  --line-strong: #2e2e34;
+  --ink: #f2f2f4;
+  --ink-muted: #b9bac1;
+  --ink-faint: #8e9099;
+  --hover: rgb(167 139 250 / 0.08);
+  --press: rgb(167 139 250 / 0.14);
+  --glow: rgb(167 139 250 / 0.7);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 292);
+  --accent-100: oklch(0.93 0.05 292);
+  --accent-300: oklch(0.81 0.11 292);
+  --accent-400: oklch(0.72 0.16 292);
+  --accent-500: oklch(0.63 0.2 292);
+  --accent-600: oklch(0.55 0.22 292);
+  --accent-700: oklch(0.48 0.21 292);
+}
+
+/* Forest: deep green with an emerald accent. */
+[data-theme='forest'] {
+  --canvas: #0a1310;
+  --panel: #101c18;
+  --sunken: #0d1814;
+  --elevated: #162722;
+  --tile: #15241f;
+  --tile-hover: #1c3029;
+  --line: #1b2c26;
+  --line-strong: #294138;
+  --ink: #e3eee9;
+  --ink-muted: #a6bcb2;
+  --ink-faint: #82998f;
+  --hover: rgb(110 231 183 / 0.08);
+  --press: rgb(110 231 183 / 0.14);
+  --glow: rgb(52 211 153 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 160);
+  --accent-100: oklch(0.93 0.05 160);
+  --accent-300: oklch(0.83 0.11 160);
+  --accent-400: oklch(0.74 0.14 160);
+  --accent-500: oklch(0.64 0.14 161);
+  --accent-600: oklch(0.53 0.12 163);
+  --accent-700: oklch(0.46 0.1 165);
 }
 
 @theme inline {

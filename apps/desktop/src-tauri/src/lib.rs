@@ -19,6 +19,8 @@ pub(crate) struct Files {
   allowed_dirs: HashSet<PathBuf>,
   /// Opened via command line / "Open with" and not yet picked up by the frontend.
   pending: Vec<PathBuf>,
+  /// Sent by Explorer's "Merge with DreamPDF" (one launch per file), to merge into one document.
+  merge_pending: Vec<PathBuf>,
 }
 
 pub(crate) type FilesState = Mutex<Files>;
@@ -36,8 +38,41 @@ pub(crate) fn opened(p: &Path) -> OpenedFile {
   }
 }
 
-fn file_args<I: IntoIterator<Item = String>>(args: I) -> Vec<PathBuf> {
-  args.into_iter().skip(1).map(PathBuf::from).filter(|p| p.is_file()).collect()
+/// Files on a command line, and whether it asked to merge them (`--merge`).
+fn file_args<I: IntoIterator<Item = String>>(args: I) -> (Vec<PathBuf>, bool) {
+  let args: Vec<String> = args.into_iter().skip(1).collect();
+  let merge = args.iter().any(|a| a == "--merge");
+  (args.into_iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).filter(|p| p.is_file()).collect(), merge)
+}
+
+/// Explorer's right-click "Merge with DreamPDF" for PDFs and images (current user only).
+/// Written on every start so it follows the app if it moves; removed by the uninstaller.
+#[cfg(windows)]
+fn register_merge_verb() {
+  use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+  use windows::core::HSTRING;
+  let Ok(exe) = std::env::current_exe() else { return };
+  let exe = exe.to_string_lossy().into_owned();
+  // Creates the key if needed. `name` None = the key's default value.
+  let set = |key: &str, name: Option<&str>, value: &str| unsafe {
+    let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+    let name = name.map(HSTRING::from).unwrap_or_default();
+    let _ = RegSetKeyValueW(
+      HKEY_CURRENT_USER,
+      &HSTRING::from(key),
+      &name,
+      REG_SZ.0,
+      Some(wide.as_ptr() as *const core::ffi::c_void),
+      (wide.len() * 2) as u32,
+    );
+  };
+  for ext in ["pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"] {
+    let base = format!("Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\DreamPDF.Merge");
+    set(&base, None, "Merge with DreamPDF");
+    set(&base, Some("Icon"), &format!("\"{exe}\",0"));
+    set(&base, Some("MultiSelectModel"), "Player");
+    set(&format!("{base}\\command"), None, &format!("\"{exe}\" --merge \"%1\""));
+  }
 }
 
 pub(crate) fn allow(app: &AppHandle, paths: &[PathBuf]) {
@@ -90,6 +125,13 @@ fn body(request: &Request<'_>) -> Result<Vec<u8>, String> {
 
 // ---- commands -------------------------------------------------------------
 
+/// Files sent by "Merge with DreamPDF" that the UI hasn't merged yet.
+#[tauri::command]
+fn take_merge_files(state: tauri::State<'_, FilesState>) -> Vec<OpenedFile> {
+  let mut f = state.lock().unwrap();
+  f.merge_pending.drain(..).map(|p| opened(&p)).collect()
+}
+
 /// Files DreamPDF was opened with that the UI hasn't loaded yet.
 #[tauri::command]
 fn take_pending_files(state: tauri::State<'_, FilesState>) -> Vec<OpenedFile> {
@@ -109,11 +151,12 @@ async fn pick_files(app: AppHandle, images_only: bool) -> Vec<OpenedFile> {
 }
 
 #[tauri::command]
-async fn save_dialog(app: AppHandle, default_name: String) -> Option<String> {
+async fn save_dialog(app: AppHandle, default_name: String, filter_name: String, extensions: Vec<String>) -> Option<String> {
+  let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
   let path = app
     .dialog()
     .file()
-    .add_filter("PDF", &["pdf"])
+    .add_filter(&filter_name, &exts)
     .set_file_name(&default_name)
     .blocking_save_file()?
     .into_path()
@@ -155,8 +198,10 @@ fn write_file(request: Request<'_>, state: tauri::State<'_, FilesState>) -> Resu
       return Err("DreamPDF can only write to files you chose.".into());
     }
   }
-  // Write to a temp file first so a failure never leaves a half-written PDF.
-  let tmp = path.with_extension("pdf.dreampdf-tmp");
+  // Write to a temp file first so a failure never leaves a half-written file.
+  let mut tmp = path.clone().into_os_string();
+  tmp.push(".dreampdf-tmp");
+  let tmp = PathBuf::from(tmp);
   std::fs::write(&tmp, body(&request)?).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
   std::fs::rename(&tmp, &path).map_err(|e| {
     let _ = std::fs::remove_file(&tmp);
@@ -188,18 +233,20 @@ fn write_file_unique(request: Request<'_>, state: tauri::State<'_, FilesState>) 
   Ok(target.to_string_lossy().into_owned())
 }
 
-/// Open the Windows print dialog for the current page (the UI swaps in a print-only view first).
+/// Open the print dialog for the prepared pages (the UI swaps in a print-only view first).
+/// The browser-style dialog shows a live preview, printer choice, pages, scale and margins,
+/// and still links to the classic Windows dialog ("Print using system dialog").
 #[tauri::command]
 fn print_system(webview: tauri::Webview) -> Result<(), String> {
   #[cfg(windows)]
   {
     webview
       .with_webview(|pw| unsafe {
-        use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM, ICoreWebView2_16};
+        use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER, ICoreWebView2_16};
         use windows_core::Interface;
         if let Ok(core) = pw.controller().CoreWebView2() {
           if let Ok(c16) = core.cast::<ICoreWebView2_16>() {
-            let _ = c16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_SYSTEM);
+            let _ = c16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER);
           }
         }
       })
@@ -261,27 +308,37 @@ fn lock_down_webview(window: &tauri::WebviewWindow) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  let launch = file_args(std::env::args());
-  let files = Files { allowed: launch.iter().cloned().collect(), pending: launch, ..Default::default() };
+  let (launch, merge) = file_args(std::env::args());
+  let mut files = Files { allowed: launch.iter().cloned().collect(), ..Default::default() };
+  if merge {
+    files.merge_pending = launch;
+  } else {
+    files.pending = launch;
+  }
 
   tauri::Builder::default()
     // Must be first: a second launch (shortcut, "Open with") hands its files to this instance.
     .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-      let paths = file_args(args);
+      let (paths, merge) = file_args(args);
       {
         let state = app.state::<FilesState>();
         let mut f = state.lock().unwrap();
         f.allowed.extend(paths.iter().cloned());
-        f.pending.extend(paths);
+        if merge {
+          f.merge_pending.extend(paths);
+        } else {
+          f.pending.extend(paths);
+        }
       }
       show_main(app);
-      let _ = app.emit("files-pending", ());
+      let _ = app.emit(if merge { "merge-pending" } else { "files-pending" }, ());
     }))
     .plugin(tauri_plugin_dialog::init())
     .manage(Mutex::new(files))
     .manage(bookmarks::BookmarksState::default())
     .invoke_handler(tauri::generate_handler![
       take_pending_files,
+      take_merge_files,
       pick_files,
       save_dialog,
       pick_folder,
@@ -330,6 +387,8 @@ pub fn run() {
       if let Some(w) = app.get_webview_window("main") {
         lock_down_webview(&w);
       }
+      #[cfg(windows)]
+      std::thread::spawn(register_merge_verb);
 
 
       let show = MenuItem::with_id(app, "show", "Open DreamPDF", true, None::<&str>)?;

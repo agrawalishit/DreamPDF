@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { keyLabel, type ShortcutId } from '../lib/shortcuts';
 import { pickAndInsert } from '../actions';
 import { getActiveDoc, useStore, type Doc, type Tool } from '../store';
 import { ColorPicker } from './ColorPicker';
@@ -15,16 +16,18 @@ import {
   MergeIcon,
   PenIcon,
   PlusIcon,
+  FilePlusIcon,
 } from './icons';
+import { addBlankPage } from '../pageTools';
 import { readerApi } from './ReadView';
 import { Button, Divider, IconButton, MenuList, Segmented, useDismiss } from './ui';
 
-const TOOLS: { tool: Tool; label: string; key: string; icon: React.ReactNode }[] = [
-  { tool: 'hand', label: 'Hand (scroll and pan)', key: 'H', icon: <HandIcon width={17} height={17} /> },
-  { tool: 'pen', label: 'Pen', key: 'P', icon: <PenIcon width={17} height={17} /> },
-  { tool: 'highlighter', label: 'Highlighter', key: 'M', icon: <HighlighterIcon width={17} height={17} /> },
-  { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'L', icon: <LineIcon width={17} height={17} /> },
-  { tool: 'eraser', label: 'Eraser (click a mark)', key: 'E', icon: <EraserIcon width={17} height={17} /> },
+const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode }[] = [
+  { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={17} height={17} /> },
+  { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={17} height={17} /> },
+  { tool: 'highlighter', label: 'Highlighter', key: 'toolHighlighter', icon: <HighlighterIcon width={17} height={17} /> },
+  { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={17} height={17} /> },
+  { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={17} height={17} /> },
 ];
 
 /** Insertion point: after the last selected page, else at the end. */
@@ -53,6 +56,7 @@ function InsertMenu() {
           <MenuList
             onClose={close}
             items={[
+              { label: 'Blank page', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
               { label: 'Pages from open files…', icon: <FilesIcon width={15} />, onSelect: () => setDialog('insert') },
               { label: 'PDF or image from computer…', icon: <PlusIcon width={15} />, onSelect: () => pickAndInsert(insertionIndex()) },
               {
@@ -127,7 +131,7 @@ export function DocToolbar({ doc }: { doc: Doc }) {
             {TOOLS.map((t) => (
               <IconButton
                 key={t.tool}
-                label={`${t.label} (${t.key})`}
+                label={`${t.label} (${keyLabel(t.key)})`}
                 pressed={tool === t.tool}
                 onClick={() => setTool(t.tool)}
               >

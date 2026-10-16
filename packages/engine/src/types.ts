@@ -32,6 +32,39 @@ export interface Annotation {
   points: number[];
 }
 
+/**
+ * A text box or picture placed on a page (page editor). Like marks, it lives in the source
+ * page's PDF user space, so it turns with the page. The box is anchored at its own
+ * bottom-left corner (`x`, `y`), is `w` x `h` points along its own axes, and those axes are
+ * turned `angle` degrees counter-clockwise (the angle that makes it upright on screen).
+ */
+export interface Overlay {
+  id: string;
+  kind: 'text' | 'image';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  angle: number;
+  /** 0..1, default 1. */
+  opacity?: number;
+  /** Text: lines separated by "
+", left-aligned, first line at the top of the box. */
+  text?: string;
+  /** Text size in points. */
+  size?: number;
+  font?: NumberFont;
+  bold?: boolean;
+  /** CSS hex colour. */
+  color?: string;
+  /** Picture bytes (shared, never mutated). */
+  image?: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' };
+}
+
+/** Text line height and first-line ascent, as fractions of the text size (editor and export agree). */
+export const TEXT_LINE_HEIGHT = 1.2;
+export const TEXT_ASCENT = 0.8;
+
 /** One page in the workspace/output order. Pure data, cheap to snapshot for undo. */
 export interface PageRef {
   id: string;
@@ -40,6 +73,7 @@ export interface PageRef {
   /** Extra rotation applied on top of the source page's own rotation. */
   rotation: Rotation;
   annotations?: Annotation[];
+  overlays?: Overlay[];
 }
 
 /** Highlighter marks are drawn translucent with multiply blending so text stays readable. */

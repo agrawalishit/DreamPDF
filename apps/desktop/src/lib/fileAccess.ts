@@ -12,6 +12,12 @@ export interface OutputFile {
   bytes: Uint8Array;
 }
 
+/** File type offered in a save dialog (default: PDF). */
+export interface FileFilter {
+  name: string;
+  extensions: string[];
+}
+
 /** A file on disk the native side has allowed us to read. */
 export interface OpenedFile {
   path: string;
@@ -49,7 +55,7 @@ export interface Bookmarks {
 export interface FileAccess {
   pickFiles(opts?: { imagesOnly?: boolean }): Promise<PickedFile[]>;
   /** "Save as": returns where the file went (a path on desktop), or null if cancelled. */
-  saveFile(file: OutputFile): Promise<string | null>;
+  saveFile(file: OutputFile, filter?: FileFilter): Promise<string | null>;
   /** Save several files into one place. Returns where (and each file's path, if known), or null if cancelled. */
   saveMany(files: OutputFile[]): Promise<{ where: string; paths: (string | undefined)[] } | null>;
   /** Replace a file the user opened/saved earlier. */
@@ -82,8 +88,12 @@ const tauriFileAccess: FileAccess = {
     return readOpened(await invoke<OpenedFile[]>('pick_files', { imagesOnly: !!opts?.imagesOnly }));
   },
 
-  async saveFile(file) {
-    const path = await invoke<string | null>('save_dialog', { defaultName: file.name });
+  async saveFile(file, filter) {
+    const path = await invoke<string | null>('save_dialog', {
+      defaultName: file.name,
+      filterName: filter?.name ?? 'PDF',
+      extensions: filter?.extensions ?? ['pdf'],
+    });
     if (!path) return null;
     return tauriFileAccess.overwrite!(path, file.bytes);
   },
@@ -162,8 +172,11 @@ export async function readBrowserFiles(files: File[]): Promise<PickedFile[]> {
   return Promise.all(files.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
 }
 
+const MIME: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+
 function download(file: OutputFile) {
-  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: 'application/pdf' }));
+  const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const url = URL.createObjectURL(new Blob([file.bytes as BlobPart], { type: MIME[ext] ?? 'application/octet-stream' }));
   const a = document.createElement('a');
   a.href = url;
   a.download = file.name;

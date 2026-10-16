@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { keyLabel } from '../lib/shortcuts';
 import { exportSelected } from '../actions';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
@@ -20,6 +21,9 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  CropIcon,
+  ImageDownIcon,
+  SparklesIcon,
   ExtractIcon,
   RotateLeftIcon,
   RotateRightIcon,
@@ -27,6 +31,7 @@ import {
   XIcon,
 } from './icons';
 import { Thumb } from './PageCard';
+import { SideSlot } from './SideSlot';
 import { IconButton, MiddleTruncate, cx } from './ui';
 
 const FILE_INFO_KEY = 'dreampdf.fileInfoOpen';
@@ -211,7 +216,7 @@ export function PreviewPanel({ width }: { width: number }) {
             <ChevronRightIcon width={15} height={15} />
           </IconButton>
           <div className="flex-1" />
-          <IconButton label="Open in reader (Space)" className="h-7 w-7" disabled={!page} onClick={() => setView('read', i)}>
+          <IconButton label={`Open in reader (${keyLabel('toggleView')})`} className="h-7 w-7" disabled={!page} onClick={() => setView('read', i)}>
             <BookIcon width={15} height={15} />
           </IconButton>
         </div>
@@ -224,11 +229,11 @@ export function PreviewPanel({ width }: { width: number }) {
           </h3>
           <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5">
             <Action label="Rotate left" title={`Rotate ${targetText} left (Shift+R)`} tone="text-sky-500" icon={<RotateLeftIcon width={17} height={17} />} onClick={() => rotate(targets(), -90)} />
-            <Action label="Rotate right" title={`Rotate ${targetText} right (R)`} tone="text-sky-500" icon={<RotateRightIcon width={17} height={17} />} onClick={() => rotate(targets(), 90)} />
-            <Action label="Delete" title={`Delete ${targetText} (Del)`} tone="text-rose-500" icon={<TrashIcon width={17} height={17} />} onClick={() => remove(targets())} />
+            <Action label="Rotate right" title={`Rotate ${targetText} right (${keyLabel('rotateRight')})`} tone="text-sky-500" icon={<RotateRightIcon width={17} height={17} />} onClick={() => rotate(targets(), 90)} />
+            <Action label="Delete" title={`Delete ${targetText} (${keyLabel('delete')})`} tone="text-rose-500" icon={<TrashIcon width={17} height={17} />} onClick={() => remove(targets())} />
             <Action
               label="Extract"
-              title={`Save ${targetText} as a new PDF (Ctrl+E)`}
+              title={`Save ${targetText} as a new PDF (${keyLabel('exportSelected')})`}
               tone="text-emerald-500"
               icon={<ExtractIcon width={17} height={17} />}
               onClick={() => {
@@ -236,8 +241,11 @@ export function PreviewPanel({ width }: { width: number }) {
                 exportSelected();
               }}
             />
-            <Action label="Duplicate" title={`Duplicate ${targetText} (Ctrl+D)`} tone="text-violet-500" icon={<CopyIcon width={17} height={17} />} onClick={() => duplicate(targets())} />
-            <Action label="Read" title="Open this page in the reader (Space)" tone="text-accent-500" icon={<BookIcon width={17} height={17} />} onClick={() => setView('read', i)} />
+            <Action label="Duplicate" title={`Duplicate ${targetText} (${keyLabel('duplicate')})`} tone="text-violet-500" icon={<CopyIcon width={17} height={17} />} onClick={() => duplicate(targets())} />
+            <Action label="Read" title={`Open this page in the reader (${keyLabel('toggleView')})`} tone="text-accent-500" icon={<BookIcon width={17} height={17} />} onClick={() => setView('read', i)} />
+            <Action label="Crop" title={`Crop or straighten ${targetText}`} tone="text-teal-500" icon={<CropIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('crop')} />
+            <Action label="Enhance" title={`Enhance ${targetText} for printing`} tone="text-fuchsia-500" icon={<SparklesIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('enhance')} />
+            <Action label="As image" title={`Save ${targetText} as a PNG or JPG image`} tone="text-pink-500" icon={<ImageDownIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('toImages')} />
           </div>
         </Card>
       )}
@@ -276,6 +284,7 @@ export function PreviewPanel({ width }: { width: number }) {
             <Row label="Made with">{meta.producer ?? meta.creator}</Row>
             <Row label="PDF version">{meta.version}</Row>
             <Row label="Numbers">{doc.numbers ? 'Added on save' : undefined}</Row>
+            <Row label="Security">{doc.protection ? 'Password-protected (kept on save)' : undefined}</Row>
           </dl>
         )}
       </Card>
@@ -283,97 +292,24 @@ export function PreviewPanel({ width }: { width: number }) {
   );
 }
 
-/** Dragging the edge narrower than this hides the panel. */
-const COLLAPSE_AT = 200;
-const GAP = 8;
-
-/**
- * The preview panel's place on the right: slides in/out when toggled, resizable from
- * its left edge (drag far right to hide, double-click to reset). Appears instantly when
- * the view switches, so the grid is already at its final size for the zoom transition.
- */
+/** The preview panel's place on the right (pages view). */
 export function PreviewSlot({ show, view }: { show: boolean; view: View | undefined }) {
   const width = useStore((s) => s.previewWidth);
   const { setPreviewWidth, setPreviewOpen } = useStore.getState();
-  const [live, setLiveState] = useState<number | null>(null);
-  const liveRef = useRef<number | null>(null);
-  const setLive = (w: number | null) => {
-    liveRef.current = w;
-    setLiveState(w);
-  };
-  const startRef = useRef<{ x: number; w: number } | null>(null);
-  // No slide when the view switches: the grid must be at its final width for the zoom transition.
-  const [seenView, setSeenView] = useState(view);
-  const [instant, setInstant] = useState(false);
-  if (seenView !== view) {
-    setSeenView(view);
-    setInstant(true);
-  }
-  useEffect(() => {
-    if (!instant) return;
-    const raf = requestAnimationFrame(() => setInstant(false));
-    return () => cancelAnimationFrame(raf);
-  }, [instant]);
-
-  const onDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    startRef.current = { x: e.clientX, w: width };
-    e.currentTarget.setPointerCapture(e.pointerId);
-    setLive(width);
-    document.body.style.cursor = 'col-resize';
-  };
-  const onMove = (e: PointerEvent<HTMLDivElement>) => {
-    const s = startRef.current;
-    if (s) setLive(s.w - (e.clientX - s.x));
-  };
-  const onUp = () => {
-    const w = liveRef.current;
-    startRef.current = null;
-    setLive(null);
-    document.body.style.cursor = '';
-    if (w === null) return;
-    if (w < COLLAPSE_AT) setPreviewOpen(false);
-    else setPreviewWidth(w);
-  };
-
-  const resizing = live !== null;
-  const shown = resizing ? (live < COLLAPSE_AT ? 0 : Math.min(PREVIEW_MAX, Math.max(PREVIEW_MIN, live))) : show ? width : 0;
-
   return (
-    <div
-      className={cx(
-        'relative shrink-0 overflow-hidden',
-        !resizing && !instant && 'transition-[width] duration-300 ease-[var(--ease-out)]',
-      )}
-      style={{ width: shown ? shown + GAP : 0 }}
-      aria-hidden={!shown}
+    <SideSlot
+      show={show}
+      width={width}
+      min={PREVIEW_MIN}
+      max={PREVIEW_MAX}
+      collapseAt={200}
+      defaultWidth={320}
+      label="preview panel"
+      instantKey={view}
+      onWidth={setPreviewWidth}
+      onHide={() => setPreviewOpen(false)}
     >
-      <div className="h-full pl-2" style={{ width: Math.max(shown, PREVIEW_MIN) + GAP }}>
-        {(show || resizing) && <PreviewPanel width={Math.max(shown, PREVIEW_MIN)} />}
-      </div>
-      {(shown > 0 || resizing) && (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize preview panel"
-          title="Drag to resize · drag fully right to hide · double-click to reset"
-          className="group absolute top-0 bottom-0 left-0 z-10 cursor-col-resize"
-          style={{ width: GAP }}
-          onPointerDown={onDown}
-          onPointerMove={onMove}
-          onPointerUp={onUp}
-          onPointerCancel={onUp}
-          onDoubleClick={() => setPreviewWidth(320)}
-        >
-          <span
-            className={cx(
-              'absolute inset-y-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-150',
-              resizing ? 'bg-accent-500' : 'group-hover:bg-accent-500/60',
-            )}
-          />
-        </div>
-      )}
-    </div>
+      {(w) => <PreviewPanel width={w} />}
+    </SideSlot>
   );
 }

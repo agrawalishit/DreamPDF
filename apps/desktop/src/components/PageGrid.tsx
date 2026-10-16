@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { keyHint } from '../lib/shortcuts';
 import { createPortal } from 'react-dom';
 import type { PageRef } from '@dreampdf/engine';
 import { exportSelected, insertFiles, pickAndInsert } from '../actions';
 import { readBrowserFiles } from '../lib/fileAccess';
 import { gridPlaces } from '../lib/viewTransition';
 import { getActiveDoc, useActiveDoc, useStore } from '../store';
-import { BookIcon, CopyIcon, ExtractIcon, FilesIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
+import { addBlankPage } from '../pageTools';
+import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, TypeIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
 import { PageCard, Thumb } from './PageCard';
 import { beginPageDrag, consumeDragClick, insertionIndexAt } from './pageDrag';
 import { MenuList, useDismiss } from './ui';
@@ -321,7 +323,7 @@ export function PageGrid() {
           <div
             ref={menuRef}
             className="fixed z-50"
-            style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.min(menu.y, window.innerHeight - 380) }}
+            style={{ left: Math.min(menu.x, window.innerWidth - 240), top: Math.max(8, Math.min(menu.y, window.innerHeight - 500)) }}
             onContextMenu={(e) => e.preventDefault()}
             // React bubbles portal events through the component tree: without this the grid's
             // rubber-band handler clears the selection and captures the pointer, eating the click.
@@ -335,23 +337,29 @@ export function PageGrid() {
                 {
                   label: 'Open in reader',
                   icon: <BookIcon width={15} />,
-                  shortcut: 'Space',
+                  shortcut: keyHint('toggleView'),
                   onSelect: () => {
                     const first = getActiveDoc()?.pages.find((p) => store().selected.has(p.id));
                     if (first) openInReader(first.id);
                   },
                 },
                 'sep',
-                { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, shortcut: 'Shift+R', onSelect: () => store().rotate(store().selected, -90) },
-                { label: 'Rotate right', icon: <RotateRightIcon width={15} />, shortcut: 'R', onSelect: () => store().rotate(store().selected, 90) },
-                { label: 'Duplicate', icon: <CopyIcon width={15} />, shortcut: 'Ctrl+D', onSelect: () => store().duplicate(store().selected) },
+                { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, shortcut: keyHint('rotateLeft'), onSelect: () => store().rotate(store().selected, -90) },
+                { label: 'Rotate right', icon: <RotateRightIcon width={15} />, shortcut: keyHint('rotateRight'), onSelect: () => store().rotate(store().selected, 90) },
+                { label: 'Duplicate', icon: <CopyIcon width={15} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
                 'sep',
-                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={15} />, shortcut: 'Ctrl+E', onSelect: exportSelected },
+                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={15} />, shortcut: keyHint('exportSelected'), onSelect: exportSelected },
                 { label: 'Insert files before…', icon: <PlusIcon width={15} />, onSelect: () => insertAround('before') },
                 { label: 'Insert files after…', icon: <PlusIcon width={15} />, onSelect: () => insertAround('after') },
                 { label: 'Insert pages from open files…', icon: <FilesIcon width={15} />, onSelect: () => store().setDialog('insert') },
+                { label: 'Add blank page after', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
                 'sep',
-                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={15} />, shortcut: 'Del', danger: true, onSelect: () => store().remove(store().selected) },
+                { label: 'Edit page (text, pictures)…', icon: <TypeIcon width={15} />, onSelect: () => store().setDialog('editPage') },
+                { label: 'Crop & straighten…', icon: <CropIcon width={15} />, onSelect: () => store().setDialog('crop') },
+                { label: 'Enhance for print…', icon: <SparklesIcon width={15} />, onSelect: () => store().setDialog('enhance') },
+                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={15} />, onSelect: () => store().setDialog('toImages') },
+                'sep',
+                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={15} />, shortcut: keyHint('delete'), danger: true, onSelect: () => store().remove(store().selected) },
               ]}
             />
           </div>,

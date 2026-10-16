@@ -319,3 +319,96 @@ export const MoreIcon = (p: P) => (
     <circle cx="5" cy="12" r="1" />
   </svg>
 );
+export const LockIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+  </svg>
+);
+export const UnlockIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="4" y="11" width="16" height="10" rx="2" />
+    <path d="M8 11V7a4 4 0 0 1 7.75-1.4" />
+  </svg>
+);
+export const EyeIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+export const EyeOffIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-2.2 3.2M6.6 6.6C3.6 8.6 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6" />
+    <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M2 2l20 20" />
+  </svg>
+);
+export const CropIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+    <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+  </svg>
+);
+export const PerspectiveIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 4 19 6 21 19 3 20Z" />
+    <circle cx="5" cy="4" r="1.2" fill="currentColor" />
+    <circle cx="19" cy="6" r="1.2" fill="currentColor" />
+    <circle cx="21" cy="19" r="1.2" fill="currentColor" />
+    <circle cx="3" cy="20" r="1.2" fill="currentColor" />
+  </svg>
+);
+export const SparklesIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M10 3 11.9 8.1 17 10l-5.1 1.9L10 17l-1.9-5.1L3 10l5.1-1.9Z" />
+    <path d="M18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9Z" />
+  </svg>
+);
+export const CompressIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+  </svg>
+);
+export const PinIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3Z" />
+  </svg>
+);
+export const ScanTextIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+    <path d="M7 8h8M7 12h10M7 16h6" />
+  </svg>
+);
+export const ImageDownIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M21 12V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7" />
+    <path d="m3 16 5-5 5 5" />
+    <circle cx="15" cy="8" r="1.5" />
+    <path d="M19 15v6M16 18l3 3 3-3" />
+  </svg>
+);
+export const WandIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m15 4 5 5L9 20l-5-5Z" />
+    <path d="m13 6 5 5" />
+  </svg>
+);
+export const TypeIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 7V5h16v2M12 5v14M9 19h6" />
+  </svg>
+);
+export const PassportIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="5" y="3" width="14" height="18" rx="2" />
+    <circle cx="12" cy="10" r="3" />
+    <path d="M8 17c.8-1.8 2.2-2.6 4-2.6s3.2.8 4 2.6" />
+  </svg>
+);
+export const FilePlusIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
+    <path d="M14 3v6h6M12 12v6M9 15h6" />
+  </svg>
+);

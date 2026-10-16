@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
-export type ThemeName = 'blue' | 'light' | 'dark' | 'warm';
+export type ThemeName = 'blue' | 'light' | 'dark' | 'warm' | 'mint' | 'midnight' | 'forest';
 /** `system` = Blue when Windows is in dark mode, White when it's in light mode. */
 export type ThemeSetting = 'system' | ThemeName;
 
@@ -11,10 +11,13 @@ export const THEMES: Record<ThemeName, { label: string; dark: boolean; titleBar:
   light: { label: 'White', dark: false, titleBar: '#e6ebf3', titleText: '#111827' },
   dark: { label: 'Dark', dark: true, titleBar: '#0e0f11', titleText: '#ececee' },
   warm: { label: 'Warm', dark: false, titleBar: '#efe3d5', titleText: '#2a1d14' },
+  mint: { label: 'Mint', dark: false, titleBar: '#dcebe5', titleText: '#0f1f1a' },
+  midnight: { label: 'Midnight', dark: true, titleBar: '#000000', titleText: '#f2f2f4' },
+  forest: { label: 'Forest', dark: true, titleBar: '#0a1310', titleText: '#e3eee9' },
 };
 
 const KEY = 'dreampdf.theme';
-const SETTINGS: ThemeSetting[] = ['system', 'blue', 'light', 'dark', 'warm'];
+const SETTINGS: ThemeSetting[] = ['system', 'blue', 'light', 'dark', 'warm', 'mint', 'midnight', 'forest'];
 
 export function getThemeSetting(): ThemeSetting {
   try {

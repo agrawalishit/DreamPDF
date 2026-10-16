@@ -1,7 +1,7 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "DreamPDF",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.dreampdf.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -28,7 +28,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "shortDescription": "Offline PDF toolbox",
     "longDescription": "Merge, split, reorder, rotate, extract and number PDF pages. Everything stays on your computer.",
     "icon": [
@@ -40,7 +42,9 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["pdf"],
+        "ext": [
+          "pdf"
+        ],
         "name": "PDF document",
         "description": "PDF document",
         "role": "Editor",
@@ -48,9 +52,19 @@
       }
     ],
     "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      },
       "nsis": {
-        "installMode": "currentUser"
+        "installerHooks": "./windows/hooks.nsh",
+        "installMode": "both",
+        "displayLanguageSelector": false,
+        "installerIcon": "icons/icon.ico",
+        "startMenuFolder": "DreamPDF"
       }
-    }
+    },
+    "publisher": "DreamPDF",
+    "copyright": "© 2026 DreamPDF",
+    "category": "Productivity"
   }
 }

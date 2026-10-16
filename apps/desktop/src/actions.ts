@@ -1,9 +1,19 @@
-import { clonePages, exportPdf, imageToPdf, pagesOfSource, type ImageFit, type PageRef } from '@dreampdf/engine';
+import {
+  PasswordError,
+  clonePages,
+  encryptPdf,
+  exportPdf,
+  imageToPdf,
+  pagesOfSource,
+  type ImageFit,
+  type PageRef,
+} from '@dreampdf/engine';
 import { invoke } from '@tauri-apps/api/core';
 import { confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
 import { renderForPrint } from './lib/print';
-import { loadSources, stripExtension, type Loaded } from './lib/sources';
+import { loadLocked, loadSources, stripExtension, type Loaded } from './lib/sources';
+import { askPassword } from './components/PasswordPrompt';
 import { invalidateSource } from './lib/thumbnails';
 import { getActiveDoc, useStore, type Doc } from './store';
 
@@ -14,13 +24,36 @@ async function load(files: PickedFile[]): Promise<Loaded[]> {
   const s = useStore.getState();
   s.setBusy(files.length === 1 ? `Opening ${files[0]!.name}…` : `Opening ${files.length} files…`);
   try {
-    const { loaded, errors } = await loadSources(files, s.imageFit);
+    const { loaded, errors, locked } = await loadSources(files, s.imageFit);
     errors.forEach((e) => s.toast('error', e));
+    s.setBusy(null);
+    for (const f of locked) {
+      const l = await unlockFile(f);
+      if (l) loaded.push(l);
+    }
     s.registerSources(loaded.map((l) => l.source));
     for (const l of loaded) if (l.image) s.rememberImage(l.source.id, l.image.bytes, l.image.mime);
     return loaded;
   } finally {
     s.setBusy(null);
+  }
+}
+
+/** Ask for a protected file's password until it works (or the user skips the file). */
+async function unlockFile(file: PickedFile): Promise<Loaded | null> {
+  let wrong = false;
+  for (;;) {
+    const pw = await askPassword(file.name, wrong);
+    if (pw === null) return null;
+    try {
+      return await loadLocked(file, pw);
+    } catch (e) {
+      if (!(e instanceof PasswordError)) {
+        useStore.getState().toast('error', errorText(e));
+        return null;
+      }
+      wrong = true;
+    }
   }
 }
 
@@ -36,7 +69,9 @@ async function pick(opts?: { imagesOnly?: boolean }): Promise<PickedFile[]> {
 /** Open files as new tabs. */
 export async function openFiles(files: PickedFile[]): Promise<void> {
   const loaded = await load(files);
-  useStore.getState().openSources(loaded.map((l) => ({ source: l.source, path: l.image ? undefined : l.path })));
+  useStore.getState().openSources(
+    loaded.map((l) => ({ source: l.source, path: l.image ? undefined : l.path, protection: l.protection })),
+  );
 }
 
 export async function pickAndOpen(): Promise<void> {
@@ -64,6 +99,20 @@ const nextName = (prefix: string) => {
   return `${prefix} ${n}`;
 };
 
+/**
+ * Files from Explorer's "Merge with DreamPDF": one merged document, in file-name order
+ * (a single file just opens).
+ */
+export async function mergeFiles(files: PickedFile[]): Promise<void> {
+  const sorted = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+  if (sorted.length < 2) return openFiles(sorted);
+  const loaded = await load(sorted);
+  const pages = loaded.flatMap((l) => pagesOfSource(l.source));
+  if (!pages.length) return;
+  useStore.getState().newDoc('merge', nextName('Merged'), pages);
+  useStore.getState().toast('success', `Merged ${loaded.length} files. Save it to keep the merged PDF.`);
+}
+
 /** New merge document from the current state of the given open documents, in order. */
 export function startMerge(docIds: string[]): void {
   const { docs, newDoc } = useStore.getState();
@@ -71,11 +120,12 @@ export function startMerge(docIds: string[]): void {
   if (pages.length) newDoc('merge', nextName('Merged'), pages);
 }
 
-/** Pick images and make a new document with one page per image. */
-export async function imagesToPdf(): Promise<void> {
-  const loaded = await load(await pick({ imagesOnly: true }));
-  if (loaded.length === 0) return;
+/** A new document with one page per image, in the given order. */
+export async function imagesToPdf(files: PickedFile[]): Promise<boolean> {
+  const loaded = await load(files);
+  if (loaded.length === 0) return false;
   useStore.getState().newDoc('merge', nextName('Images'), loaded.flatMap((l) => pagesOfSource(l.source)));
+  return true;
 }
 
 /** Change how images become pages, and rebuild every image page already open. */
@@ -92,12 +142,18 @@ export async function applyImageFit(fit: ImageFit): Promise<void> {
 }
 
 /** A PDF of `pages`, with the active document's page numbers (renumbered for this output). */
-async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
+export async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
   const { sources, imageFit } = useStore.getState();
   return exportPdf(sources, pages, { imageFit, pageNumbers: doc?.numbers });
 }
 
-async function run(label: string, task: () => Promise<string | null>, success: (where: string) => string) {
+/** The whole document as saved: built, then locked again if it has a password. */
+async function buildForSave(doc: Doc): Promise<Uint8Array> {
+  const bytes = await build(doc.pages, doc);
+  return doc.protection ? encryptPdf(bytes, doc.protection) : bytes;
+}
+
+export async function run(label: string, task: () => Promise<string | null>, success: (where: string) => string) {
   const s = useStore.getState();
   s.setBusy(label);
   try {
@@ -127,7 +183,7 @@ export async function saveCopy(): Promise<void> {
   if (!doc || doc.pages.length === 0) return;
   const where = await run(
     'Building PDF…',
-    async () => fileAccess.saveFile({ name: docFileName(doc, doc.path ? ' (copy)' : ''), bytes: await build(doc.pages, doc) }),
+    async () => fileAccess.saveFile({ name: docFileName(doc, doc.path ? ' (copy)' : ''), bytes: await buildForSave(doc) }),
     (w) => `Saved ${doc.pages.length} pages to ${w}`,
   );
   if (!where) return;
@@ -151,14 +207,14 @@ export async function save(): Promise<void> {
   }
   const where = await run(
     'Saving…',
-    async () => fileAccess.overwrite!(doc.path!, await build(doc.pages, doc)),
+    async () => fileAccess.overwrite!(doc.path!, await buildForSave(doc)),
     () => `Saved ${doc.name}`,
   );
   if (where) useStore.getState().markSaved(doc.id);
 }
 
 /** Open files DreamPDF just wrote, as new tabs (the bytes are already in memory). */
-async function openSaved(files: { name: string; bytes: Uint8Array; path?: string }[]) {
+export async function openSaved(files: { name: string; bytes: Uint8Array; path?: string }[]) {
   await openFiles(files.map((f) => ({ name: f.path ? baseName(f.path) : f.name, bytes: f.bytes, path: f.path })));
 }
 

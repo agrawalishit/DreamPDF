@@ -3,24 +3,35 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { exportSelected, insertFiles, openFiles, pickAndOpen, printActive, save, saveCopy } from './actions';
+import { exportSelected, insertFiles, mergeFiles, openFiles, pickAndOpen, printActive, save, saveCopy } from './actions';
 import { confirmAction } from './lib/confirm';
 import { playViewEnter } from './lib/viewTransition';
+import { comboOf, matches } from './lib/shortcuts';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
 import { actionTargets, getActiveDoc, useActiveDoc, useStore } from './store';
 import { DocToolbar } from './components/DocToolbar';
+import { CompressDialog } from './components/CompressDialog';
+import { ImagesToPdfDialog, PdfToImagesDialog } from './components/ConvertDialogs';
+import { CropDialog } from './components/CropDialog';
+import { EnhanceDialog } from './components/EnhanceDialog';
 import { InsertDialog } from './components/InsertDialog';
 import { MergeDialog } from './components/MergeDialog';
 import { DragGhost, PageGrid } from './components/PageGrid';
 import { PageNumbersDialog } from './components/PageNumbersDialog';
+import { PasswordPrompt } from './components/PasswordPrompt';
+import { PageEditor } from './components/PageEditor';
+import { PassportDialog } from './components/PassportDialog';
+import { LockDialog, UnlockDialog } from './components/SecurityDialogs';
 import { insertionIndexAt } from './components/pageDrag';
 import { ReadView } from './components/ReadView';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { SplitDialog } from './components/SplitDialog';
 import { PreviewSlot } from './components/PreviewPanel';
+import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
-import { BusyOverlay, DropOverlay, EmptyState, SelectionBar, ShortcutsDialog, StatusBar, Toasts } from './components/Overlays';
+import { BusyOverlay, DropOverlay, EmptyState, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { ShortcutsDialog } from './components/ShortcutsDialog';
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
@@ -39,14 +50,15 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key === 'F11') {
+      const c = comboOf(e);
+      if (!c) return;
+      const is = (id: Parameters<typeof matches>[1]) => matches(c, id);
+      if (is('fullscreen')) {
         e.preventDefault();
         toggleFullscreen();
         return;
       }
       if (isTyping(e.target) || s.dialog || s.busy || s.drag) return;
-      const ctrl = e.ctrlKey || e.metaKey;
-      const k = e.key.toLowerCase();
       const doc = getActiveDoc();
       const reading = doc?.view === 'read';
       // Selection, else the page in the preview panel.
@@ -56,26 +68,27 @@ function useShortcuts() {
         fn();
       };
 
-      if (ctrl && k === 'z' && !e.shiftKey) run(s.undo);
-      else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) run(s.redo);
-      else if (ctrl && k === 'o') run(() => pickAndOpen());
-      else if (ctrl && k === 's' && e.shiftKey) run(() => saveCopy());
-      else if (ctrl && k === 's') run(() => save());
-      else if (ctrl && k === 'p') run(() => printActive());
-      else if (ctrl && k === 'e') run(() => exportSelected());
-      else if (e.key === '?') run(() => s.setDialog('shortcuts'));
-      else if (reading) return; // the reader handles the rest (incl. Space → back to pages)
-      else if (ctrl && k === 'a') run(s.selectAll);
-      else if (ctrl && k === 'd' && targets.size) run(() => s.duplicate(targets));
-      else if (!ctrl && k === 'r' && targets.size) run(() => s.rotate(targets, e.shiftKey ? -90 : 90));
-      else if ((e.key === 'Delete' || e.key === 'Backspace') && targets.size) run(() => s.remove(targets));
-      else if (e.key === 'Escape') s.clearSelection();
-      else if (e.key === ' ' && doc && doc.pages.length) {
-        // Space: open the reader at the (first) selected page, else where you last were.
+      if (is('undo')) run(s.undo);
+      else if (is('redo')) run(s.redo);
+      else if (is('open')) run(() => pickAndOpen());
+      else if (is('saveCopy')) run(() => saveCopy());
+      else if (is('save')) run(() => save());
+      else if (is('print')) run(() => printActive());
+      else if (is('exportSelected')) run(() => exportSelected());
+      else if (is('shortcuts')) run(() => s.setDialog('shortcuts'));
+      else if (reading) return; // the reader handles the rest (incl. going back to pages)
+      else if (is('toggleView') && doc && doc.pages.length) {
+        // Open the reader at the (first) selected page, else where you last were.
         const i = doc.pages.findIndex((p) => s.selected.has(p.id));
         run(() => s.setView('read', i >= 0 ? i : undefined));
-      } else if (ctrl && (e.key === '=' || e.key === '+')) run(() => s.stepThumbSize(1));
-      else if (ctrl && e.key === '-') run(() => s.stepThumbSize(-1));
+      } else if (is('selectAll')) run(s.selectAll);
+      else if (is('duplicate') && targets.size) run(() => s.duplicate(targets));
+      else if (is('rotateRight') && targets.size) run(() => s.rotate(targets, 90));
+      else if (is('rotateLeft') && targets.size) run(() => s.rotate(targets, -90));
+      else if (is('delete') && targets.size) run(() => s.remove(targets));
+      else if (is('clearSelection')) s.clearSelection();
+      else if (is('thumbsBigger')) run(() => s.stepThumbSize(1));
+      else if (is('thumbsSmaller')) run(() => s.stepThumbSize(-1));
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -86,6 +99,15 @@ function useShortcuts() {
 const previewWanted = () => {
   try {
     return localStorage.getItem('dreampdf.previewOpen') !== '0';
+  } catch {
+    return true;
+  }
+};
+
+/** The user's own reader pages-panel choice. */
+const railWanted = () => {
+  try {
+    return localStorage.getItem('dreampdf.railOpen') !== '0';
   } catch {
     return true;
   }
@@ -126,6 +148,23 @@ function useNativeIntegration() {
 
     // A second launch ("Open with", the shortcut) hands files to this window.
     unlisteners.push(listen('files-pending', loadPending));
+
+    // Explorer's "Merge with DreamPDF" starts DreamPDF once per selected file; collect the
+    // files for a moment, then merge them into one document (sorted by name).
+    let mergeTimer = 0;
+    const scheduleMerge = () => {
+      window.clearTimeout(mergeTimer);
+      mergeTimer = window.setTimeout(async () => {
+        try {
+          const list = await invoke<OpenedFile[]>('take_merge_files');
+          if (list.length) await mergeFiles(await fileAccess.readOpened(list));
+        } catch (e) {
+          useStore.getState().toast('error', String(e));
+        }
+      }, 700);
+    };
+    scheduleMerge();
+    unlisteners.push(listen('merge-pending', scheduleMerge));
 
     // Tray → Quit: the only way (besides Task Manager) to really close DreamPDF.
     unlisteners.push(
@@ -182,6 +221,7 @@ function useAutoSidebar() {
       if (width() >= 900 !== wide) {
         wide = !wide;
         useStore.getState().setSidebarOpen(wide);
+        useStore.setState({ railOpen: wide && railWanted() });
       }
       if (width() >= 1100 !== roomy) {
         roomy = !roomy;
@@ -220,6 +260,7 @@ function ViewPane({ view, children }: { view: 'pages' | 'read'; children: React.
 export function App() {
   const doc = useActiveDoc();
   const previewOpen = useStore((s) => s.previewOpen);
+  const railOpen = useStore((s) => s.railOpen);
   const dialog = useStore((s) => s.dialog);
   const nativeFileDrag = useStore((s) => s.fileDragging);
   const [htmlDragging, setHtmlDragging] = useState(false);
@@ -287,6 +328,7 @@ export function App() {
           {doc && <StatusBar />}
         </main>
         <PreviewSlot show={!!doc && doc.view === 'pages' && previewOpen} view={doc?.view} />
+        <RailSlot show={!!doc && doc.view === 'read' && doc.pages.length > 0 && railOpen} view={doc?.view} />
       </div>
 
       {dialog === 'split' && <SplitDialog />}
@@ -296,6 +338,16 @@ export function App() {
       {dialog === 'shortcuts' && <ShortcutsDialog />}
       {dialog === 'merge' && <MergeDialog />}
       {dialog === 'insert' && <InsertDialog />}
+      {dialog === 'compress' && <CompressDialog />}
+      {dialog === 'lock' && <LockDialog />}
+      {dialog === 'unlock' && <UnlockDialog />}
+      {dialog === 'toImages' && <PdfToImagesDialog />}
+      {dialog === 'imagesToPdf' && <ImagesToPdfDialog />}
+      {dialog === 'crop' && <CropDialog />}
+      {dialog === 'enhance' && <EnhanceDialog />}
+      {dialog === 'editPage' && <PageEditor />}
+      {dialog === 'passport' && <PassportDialog />}
+      <PasswordPrompt />
       <DragGhost />
       <BusyOverlay />
       <Toasts />

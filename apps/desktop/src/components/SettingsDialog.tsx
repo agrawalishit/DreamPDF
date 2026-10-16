@@ -7,8 +7,8 @@ import { KeyboardIcon, MonitorIcon } from './icons';
 import { Button, Dialog, cx } from './ui';
 
 const FITS: { value: ImageFit; title: string; body: string }[] = [
-  { value: 'a4', title: 'Fit to A4', body: 'Scaled to fit an A4 page (portrait or landscape) with a small margin.' },
-  { value: 'original', title: 'Original size', body: 'Each page is exactly the size of its image.' },
+  { value: 'a4', title: 'Fit to A4', body: 'Every image becomes a normal A4 sheet (210 × 297 mm, turned sideways for wide images), with a small white margin. Best for printing and sharing.' },
+  { value: 'original', title: 'Original size', body: 'The page is as big as the image itself (1 pixel = 1 point), so a phone photo makes a page over 1 m wide. Looks the same on screen; matters when printing or opening the PDF elsewhere.' },
 ];
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -20,7 +20,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-const THEME_CHOICES: ThemeSetting[] = ['system', 'blue', 'light', 'dark', 'warm'];
+const THEME_CHOICES: ThemeSetting[] = ['system', 'light', 'warm', 'mint', 'blue', 'dark', 'midnight', 'forest'];
 
 /** Colours for the little previews (mirrors index.css). */
 const SWATCH: Record<ThemeName, { canvas: string; panel: string; tile: string; line: string; accent: string }> = {
@@ -28,6 +28,9 @@ const SWATCH: Record<ThemeName, { canvas: string; panel: string; tile: string; l
   light: { canvas: '#e6ebf3', panel: '#ffffff', tile: '#e8edf5', line: '#5f6b80', accent: '#2f6fed' },
   dark: { canvas: '#0e0f11', panel: '#18191c', tile: '#292a2f', line: '#b4b6bd', accent: '#2f6fed' },
   warm: { canvas: '#efe3d5', panel: '#fffaf4', tile: '#f1e5d7', line: '#7e6352', accent: '#e8630f' },
+  mint: { canvas: '#dcebe5', panel: '#fbfefd', tile: '#e2efe9', line: '#536f68', accent: '#0f8a7e' },
+  midnight: { canvas: '#000000', panel: '#0b0b0d', tile: '#1d1d21', line: '#b9bac1', accent: '#7c4fe0' },
+  forest: { canvas: '#0a1310', panel: '#101c18', tile: '#1c3029', line: '#a6bcb2', accent: '#13866a' },
 };
 
 /** A tiny mock window: backdrop, a side panel, a main card with a page and an accent button. */
@@ -76,7 +79,7 @@ export function SettingsDialog() {
     >
       <div className="divide-y divide-line">
         <Section title="Appearance">
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2" role="radiogroup" aria-label="Theme">
+          <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Theme">
             {THEME_CHOICES.map((t) => {
               const on = theme === t;
               return (

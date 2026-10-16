@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from '@dnd-kit/core';
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { loadBookmarks, openBookmark, pickAndOpen, toggleBookmark } from '../actions';
 import { confirmAction } from '../lib/confirm';
 import { fileAccess, type Bookmark } from '../lib/fileAccess';
 import { dirName, formatBytes } from '../lib/format';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
-import { BookmarkIcon, FileIcon, FilesIcon, FolderIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
+import { BookmarkIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
 import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss, type MenuItem } from './ui';
 
@@ -13,6 +16,9 @@ import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss
 const COLLAPSE_AT = 120;
 /** Space between this panel and the next one (part of the panel's width). */
 const GAP = 8;
+
+/** File tabs only move up and down. */
+const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 async function closeDoc(doc: Doc) {
   if (doc.dirty && !(await confirmAction(`"${doc.name}" has changes that haven't been saved. Close it anyway?`, 'Close'))) {
@@ -34,6 +40,11 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   const menuRef = useDismiss(menu !== null, closeMenu);
   const canBookmark = !!doc.path && !!fileAccess.bookmarks;
   const n = doc.pages.length;
+  // Drag a tab to reorder (after a few pixels, so clicks still just open it).
+  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: doc.id,
+    transition: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+  });
 
   const menuItems: (MenuItem | 'sep')[] = [
     ...(canBookmark
@@ -58,19 +69,26 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   ];
 
   return (
-    <li>
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cx('relative', isDragging && 'z-10')}
+    >
       <div
         role="tab"
         tabIndex={0}
         data-doc-id={doc.id}
         aria-selected={active}
+        {...listeners}
         className={cx(
           'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-[background-color,box-shadow] duration-200',
-          dropTarget
-            ? 'bg-accent-500/15 ring-2 ring-accent-500'
-            : active
-              ? 'bg-accent-500/14 ring-1 ring-accent-500/40 dark:bg-accent-400/14'
-              : 'hover:bg-hover',
+          isDragging && 'bg-elevated shadow-xl shadow-black/25 ring-1 ring-accent-500',
+          !isDragging &&
+            (dropTarget
+              ? 'bg-accent-500/15 ring-2 ring-accent-500'
+              : active
+                ? 'bg-accent-500/14 ring-1 ring-accent-500/40 dark:bg-accent-400/14'
+                : 'hover:bg-hover'),
         )}
         onClick={() => activate(doc.id)}
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && activate(doc.id)}
@@ -102,6 +120,9 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
         <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-14 group-hover:pr-14">
           <span className={cx('flex items-center gap-1 text-[13px] text-ink', active && 'font-semibold')}>
             <MiddleTruncate text={doc.name} title={doc.path ?? doc.name} />
+            {doc.protection && (
+              <LockIcon width={11} height={11} className="shrink-0 text-indigo-500 dark:text-indigo-400" aria-label="Password-protected" />
+            )}
             {bookmarked && (
               <BookmarkIcon
                 width={11}
@@ -268,6 +289,16 @@ export function Sidebar() {
   const startRef = useRef<{ x: number; w: number } | null>(null);
   const files = docs.filter((d) => d.kind === 'file');
   const merges = docs.filter((d) => d.kind === 'merge');
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const onDragEnd = (e: DragEndEvent) => {
+    const over = e.over?.id;
+    if (!over || over === e.active.id) return;
+    const all = useStore.getState().docs;
+    const from = all.findIndex((d) => d.id === e.active.id);
+    const to = all.findIndex((d) => d.id === over);
+    // Dropped on a tab below: land after it; above: before it.
+    useStore.getState().moveDoc(String(e.active.id), to > from ? (all[to + 1]?.id ?? null) : String(over));
+  };
 
   useEffect(() => {
     loadBookmarks();
@@ -305,11 +336,15 @@ export function Sidebar() {
       <h2 className="flex h-8 items-center px-4 text-xs font-semibold text-ink-muted">
         {title} <span className="ml-1.5 font-medium tabular-nums">{list.length}</span>
       </h2>
-      <ul role="tablist" aria-label={title} className="space-y-0.5 px-1.5">
-        {list.map((d) => (
-          <DocTab key={d.id} doc={d} active={d.id === activeId} />
-        ))}
-      </ul>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={onDragEnd}>
+        <SortableContext items={list.map((d) => d.id)} strategy={verticalListSortingStrategy}>
+          <ul role="tablist" aria-label={title} className="space-y-0.5 px-1.5">
+            {list.map((d) => (
+              <DocTab key={d.id} doc={d} active={d.id === activeId} />
+            ))}
+          </ul>
+        </SortableContext>
+      </DndContext>
     </section>
   );
 

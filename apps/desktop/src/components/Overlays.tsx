@@ -1,4 +1,5 @@
-import { exportSelected, imagesToPdf, pickAndOpen } from '../actions';
+import { exportSelected, pickAndOpen } from '../actions';
+import { keyLabel } from '../lib/shortcuts';
 import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useActiveDoc, useStore } from '../store';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
@@ -16,11 +17,13 @@ import {
   PlusIcon,
   RotateLeftIcon,
   RotateRightIcon,
+  LockIcon,
   TrashIcon,
+  UnlockIcon,
   UploadIcon,
   XIcon,
 } from './icons';
-import { Button, Dialog, IconButton, Kbd, cx } from './ui';
+import { Button, IconButton, cx } from './ui';
 
 /** Floating bar shown while pages are selected. */
 export function SelectionBar() {
@@ -36,19 +39,19 @@ export function SelectionBar() {
         className="anim-rise pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-elevated p-1 pl-3.5 shadow-xl shadow-black/20"
       >
         <span className="mr-2 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{n} selected</span>
-        <Button onClick={() => rotate(selected, -90)} title="Rotate left (Shift+R)">
+        <Button onClick={() => rotate(selected, -90)} title={`Rotate left (${keyLabel('rotateLeft')})`}>
           <RotateLeftIcon width={16} height={16} />
           <span className="max-sm:hidden">Left</span>
         </Button>
-        <Button onClick={() => rotate(selected, 90)} title="Rotate right (R)">
+        <Button onClick={() => rotate(selected, 90)} title={`Rotate right (${keyLabel('rotateRight')})`}>
           <RotateRightIcon width={16} height={16} />
           <span className="max-sm:hidden">Right</span>
         </Button>
-        <Button onClick={() => exportSelected()} title="Save the selected pages as a new PDF (Ctrl+E)">
+        <Button onClick={() => exportSelected()} title={`Save the selected pages as a new PDF (${keyLabel('exportSelected')})`}>
           <ExtractIcon width={16} height={16} />
           <span className="max-sm:hidden">Extract</span>
         </Button>
-        <Button variant="danger" onClick={() => remove(selected)} title="Delete (Del)">
+        <Button variant="danger" onClick={() => remove(selected)} title={`Delete (${keyLabel('delete')})`}>
           <TrashIcon width={16} height={16} />
           <span className="max-sm:hidden">Delete</span>
         </Button>
@@ -123,30 +126,37 @@ export function StatusBar() {
         )}
         {fileSize !== undefined && <Item className="max-lg:hidden">{formatBytes(fileSize)}</Item>}
         {doc.numbers && <Item className="max-lg:hidden text-violet-600 dark:text-violet-400"># Page numbers on</Item>}
+        {doc.protection && (
+          <Item className="max-md:hidden text-indigo-600 dark:text-indigo-400">
+            <span className="flex items-center gap-1" title="Saved with its password">
+              <LockIcon width={12} height={12} /> Password-protected
+            </span>
+          </Item>
+        )}
         {doc.dirty && <Item className="max-sm:hidden text-amber-600 dark:text-amber-400">Unsaved changes</Item>}
         {doc.path && <Item className="min-w-0 shrink max-xl:hidden"><span className="truncate text-ink-faint" title={doc.path}>{doc.path}</span></Item>}
       </span>
       <div className="flex-1" />
       {reading ? (
         <div className="flex items-center gap-1" aria-label="Zoom">
-          <IconButton label="Zoom out (Ctrl+-)" className="h-6 w-6" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(nextZoomStep(zoom, -1))}>
+          <IconButton label={`Zoom out (${keyLabel('zoomOut')})`} className="h-6 w-6" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(nextZoomStep(zoom, -1))}>
             <MinusIcon width={13} height={13} />
           </IconButton>
           <button
             type="button"
-            title="Actual size (Ctrl+1)"
+            title={`Actual size (${keyLabel('actualSize')})`}
             onClick={() => zoomTo(1)}
             className="h-6 w-12 rounded text-center font-medium text-ink tabular-nums hover:bg-hover"
           >
             {Math.round(zoom * 100)}%
           </button>
-          <IconButton label="Zoom in (Ctrl+=)" className="h-6 w-6" disabled={zoom >= ZOOM_MAX} onClick={() => zoomTo(nextZoomStep(zoom, 1))}>
+          <IconButton label={`Zoom in (${keyLabel('zoomIn')})`} className="h-6 w-6" disabled={zoom >= ZOOM_MAX} onClick={() => zoomTo(nextZoomStep(zoom, 1))}>
             <PlusIcon width={13} height={13} />
           </IconButton>
-          <IconButton label="Fit page (Ctrl+0)" className="h-6 w-6" pressed={fit === 'page'} onClick={() => readerApi.fit?.('page')}>
+          <IconButton label={`Fit page (${keyLabel('fitPage')})`} className="h-6 w-6" pressed={fit === 'page'} onClick={() => readerApi.fit?.('page')}>
             <FitPageIcon width={14} height={14} />
           </IconButton>
-          <IconButton label="Fit width (Ctrl+2)" className="h-6 w-6" pressed={fit === 'width'} onClick={() => readerApi.fit?.('width')}>
+          <IconButton label={`Fit width (${keyLabel('fitWidth')})`} className="h-6 w-6" pressed={fit === 'width'} onClick={() => readerApi.fit?.('width')}>
             <FitWidthIcon width={14} height={14} />
           </IconButton>
         </div>
@@ -155,7 +165,7 @@ export function StatusBar() {
           <IconButton label="Fit pages to the width" className="h-6 w-6" onClick={fitThumbnails}>
             <FitWidthIcon width={14} height={14} />
           </IconButton>
-          <IconButton label="Smaller thumbnails (Ctrl+-)" className="h-6 w-6" disabled={thumbSize <= THUMB_MIN} onClick={() => stepThumbSize(-1)}>
+          <IconButton label={`Smaller thumbnails (${keyLabel('thumbsSmaller')})`} className="h-6 w-6" disabled={thumbSize <= THUMB_MIN} onClick={() => stepThumbSize(-1)}>
             <MinusIcon width={13} height={13} />
           </IconButton>
           <input
@@ -168,7 +178,7 @@ export function StatusBar() {
             className="w-24 accent-accent-600"
             aria-label="Thumbnail size"
           />
-          <IconButton label="Larger thumbnails (Ctrl+=)" className="h-6 w-6" disabled={thumbSize >= THUMB_MAX} onClick={() => stepThumbSize(1)}>
+          <IconButton label={`Larger thumbnails (${keyLabel('thumbsBigger')})`} className="h-6 w-6" disabled={thumbSize >= THUMB_MAX} onClick={() => stepThumbSize(1)}>
             <PlusIcon width={13} height={13} />
           </IconButton>
         </div>
@@ -181,7 +191,8 @@ export function EmptyState({ dragging }: { dragging: boolean }) {
   const setDialog = useStore((s) => s.setDialog);
   const quick = [
     { label: 'Merge PDFs', icon: <MergeIcon width={16} height={16} />, run: () => setDialog('merge') },
-    { label: 'Images to PDF', icon: <ImageIcon width={16} height={16} />, run: () => imagesToPdf() },
+    { label: 'Images to PDF', icon: <ImageIcon width={16} height={16} />, run: () => setDialog('imagesToPdf') },
+    { label: 'Unlock a PDF', icon: <UnlockIcon width={16} height={16} />, run: () => setDialog('unlock') },
   ];
   return (
     <div className="flex h-full flex-col items-center justify-center overflow-y-auto p-6">
@@ -201,7 +212,7 @@ export function EmptyState({ dragging }: { dragging: boolean }) {
         <Button variant="primary" className="mt-6 h-9 px-4" onClick={() => pickAndOpen()}>
           <FolderIcon width={16} height={16} /> Choose files
         </Button>
-        <p className="mt-3 text-xs text-ink-faint">PDF, PNG, JPG, WebP, GIF, BMP · drop them here or press Ctrl+O</p>
+        <p className="mt-3 text-xs text-ink-faint">PDF, PNG, JPG, WebP, GIF, BMP · drop them here or press {keyLabel('open')}</p>
       </div>
       <div className="mt-4 flex flex-wrap justify-center gap-2">
         {quick.map((q) => (
@@ -210,112 +221,10 @@ export function EmptyState({ dragging }: { dragging: boolean }) {
           </Button>
         ))}
         <Button onClick={() => setDialog('shortcuts')}>
-          <KeyboardIcon width={16} height={16} /> Shortcuts <Kbd>Shift</Kbd><span className="-mx-0.5 text-ink-faint">+</span><Kbd>/</Kbd>
+          <KeyboardIcon width={16} height={16} /> Shortcuts <span className="text-ink-faint">{keyLabel('shortcuts')}</span>
         </Button>
       </div>
     </div>
-  );
-}
-
-/**
- * Each row: label, then one or more alternatives. An alternative is the keys pressed
- * together. Written exactly as on a US/UK keyboard (e.g. "?" is Shift + /).
- */
-type Keys = string[];
-const SHORTCUTS: [string, [string, ...Keys[]][]][] = [
-  [
-    'Files',
-    [
-      ['Open files', ['Ctrl', 'O']],
-      ['Save', ['Ctrl', 'S']],
-      ['Save a copy', ['Ctrl', 'Shift', 'S']],
-      ['Export selected pages', ['Ctrl', 'E']],
-      ['Print', ['Ctrl', 'P']],
-      ['Undo', ['Ctrl', 'Z']],
-      ['Redo', ['Ctrl', 'Y'], ['Ctrl', 'Shift', 'Z']],
-      ['Full screen', ['F11']],
-      ['Keyboard shortcuts', ['Shift', '/']],
-    ],
-  ],
-  [
-    'Pages view',
-    [
-      ['Open in reader / back', ['Space']],
-      ['Select all', ['Ctrl', 'A']],
-      ['Add / remove a page', ['Ctrl', 'Click']],
-      ['Select a range', ['Shift', 'Click']],
-      ['Clear selection', ['Esc']],
-      ['Rotate right', ['R']],
-      ['Rotate left', ['Shift', 'R']],
-      ['Duplicate', ['Ctrl', 'D']],
-      ['Delete', ['Del'], ['Backspace']],
-      ['Zoom thumbnails', ['Ctrl', 'Wheel']],
-      ['Larger thumbnails', ['Ctrl', '=']],
-      ['Smaller thumbnails', ['Ctrl', '-']],
-    ],
-  ],
-  [
-    'Reader',
-    [
-      ['Next / previous page', ['→'], ['←']],
-      ['Scroll down / up', ['↓'], ['↑']],
-      ['Screen down / up', ['PgDn'], ['PgUp']],
-      ['First / last page', ['Home'], ['End']],
-      ['Zoom', ['Ctrl', 'Wheel']],
-      ['Zoom in', ['Ctrl', '=']],
-      ['Zoom out', ['Ctrl', '-']],
-      ['Fit page', ['Ctrl', '0']],
-      ['Actual size', ['Ctrl', '1']],
-      ['Fit width', ['Ctrl', '2']],
-    ],
-  ],
-  [
-    'Reader tools',
-    [
-      ['Hand', ['H']],
-      ['Pen', ['P']],
-      ['Highlighter', ['M']],
-      ['Line', ['L']],
-      ['Straight 45° line', ['Shift', 'Drag']],
-      ['Eraser', ['E']],
-      ['Back to hand', ['Esc']],
-    ],
-  ],
-];
-
-export function ShortcutsDialog() {
-  const setDialog = useStore((s) => s.setDialog);
-  return (
-    <Dialog title="Keyboard shortcuts" width="max-w-2xl" onClose={() => setDialog(null)}>
-      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-        {SHORTCUTS.map(([group, rows]) => (
-          <section key={group}>
-            <h3 className="mb-1.5 text-xs font-semibold text-ink-muted">{group}</h3>
-            <ul>
-              {rows.map(([label, ...alternatives]) => (
-                <li key={label} className="flex items-center justify-between gap-3 border-b border-line py-1.5 text-[13px] text-ink last:border-0">
-                  {label}
-                  <span className="flex shrink-0 items-center gap-1">
-                    {alternatives.map((keys, a) => (
-                      <span key={a} className="flex items-center gap-1">
-                        {a > 0 && <span className="px-0.5 text-ink-faint">or</span>}
-                        {keys.map((k, i) => (
-                          <span key={k} className="flex items-center gap-1">
-                            {i > 0 && <span className="text-ink-faint">+</span>}
-                            <Kbd>{k}</Kbd>
-                          </span>
-                        ))}
-                      </span>
-                    ))}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-      <p className="mt-4 text-xs text-ink-faint">Drag pages to reorder. Drop files onto a page to insert them next to it.</p>
-    </Dialog>
   );
 }
 

@@ -1,4 +1,4 @@
-import { countPdfPages, imageToPdf, newId, type ImageFit, type Source } from '@dreampdf/engine';
+import { PasswordError, countPdfPages, decryptPdf, imageToPdf, readPermissions, newId, type ImageFit, type LockOptions, type Source } from '@dreampdf/engine';
 import type { PickedFile } from './fileAccess';
 
 const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
@@ -13,6 +13,8 @@ export interface Loaded {
   path?: string;
   /** Original image, when the source was made from one. */
   image?: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' };
+  /** The file needed a password (the source holds the unlocked bytes). */
+  protection?: LockOptions;
 }
 
 export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<Loaded> {
@@ -22,7 +24,15 @@ export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<
   // "%PDF" may be preceded by a little junk; the spec allows it within the first 1 KB.
   const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
   if (head.includes('%PDF')) {
-    return { source: { id, kind: 'pdf', name, bytes, pageCount: await countPdfPages(bytes, name) }, path: file.path };
+    try {
+      return { source: { id, kind: 'pdf', name, bytes, pageCount: await countPdfPages(bytes, name) }, path: file.path };
+    } catch (e) {
+      if (!(e instanceof PasswordError)) throw e;
+      // Files that only restrict printing/copying open without a password (as in any viewer).
+      // Ones that really need one throw PasswordError again, and the caller asks for it.
+      const plain = await decryptPdf(bytes, '', name);
+      return { source: { id, kind: 'pdf', name, bytes: plain, pageCount: await countPdfPages(plain, name) }, path: file.path };
+    }
   }
 
   let image: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' } | null = null;
@@ -39,7 +49,7 @@ export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<
   return { source: { id, kind: 'pdf', name, bytes: pdf, pageCount: 1 }, image };
 }
 
-async function reencodeAsPng(bytes: Uint8Array): Promise<Uint8Array> {
+export async function reencodeAsPng(bytes: Uint8Array): Promise<Uint8Array> {
   const bitmap = await createImageBitmap(new Blob([bytes as BlobPart]));
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;
@@ -51,19 +61,35 @@ async function reencodeAsPng(bytes: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await blob.arrayBuffer());
 }
 
-/** Load many files; returns the ones that worked plus readable errors for the rest. */
+/** Open a password-protected PDF with its password (throws PasswordError if it's wrong). */
+export async function loadLocked(file: PickedFile, password: string): Promise<Loaded> {
+  const plain = await decryptPdf(file.bytes, password, file.name);
+  return {
+    source: { id: newId('src'), kind: 'pdf', name: file.name, bytes: plain, pageCount: await countPdfPages(plain, file.name) },
+    path: file.path,
+    // Keep its print/copy/edit restrictions too when it's saved again.
+    protection: { password, ...(await readPermissions(file.bytes)) },
+  };
+}
+
+/**
+ * Load many files; returns the ones that worked, readable errors for the rest, and the
+ * password-protected ones (the caller asks for their passwords).
+ */
 export async function loadSources(
   files: PickedFile[],
   imageFit: ImageFit,
-): Promise<{ loaded: Loaded[]; errors: string[] }> {
+): Promise<{ loaded: Loaded[]; errors: string[]; locked: PickedFile[] }> {
   const results = await Promise.allSettled(files.map((f) => loadSource(f, imageFit)));
   const loaded: Loaded[] = [];
   const errors: string[] = [];
-  for (const r of results) {
+  const locked: PickedFile[] = [];
+  results.forEach((r, i) => {
     if (r.status === 'fulfilled') loaded.push(r.value);
+    else if (r.reason instanceof PasswordError) locked.push(files[i]!);
     else errors.push(r.reason instanceof Error ? r.reason.message : String(r.reason));
-  }
-  return { loaded, errors };
+  });
+  return { loaded, errors, locked };
 }
 
 export const stripExtension = (name: string) => name.replace(/\.[^.]+$/, '');
