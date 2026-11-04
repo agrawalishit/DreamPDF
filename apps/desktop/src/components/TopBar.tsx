@@ -4,7 +4,9 @@ import { keyLabel } from '../lib/shortcuts';
 
 /** Header width (px) below which the quick tools move into the More tools menu. */
 const QUICK_TOOLS_MIN = 1180;
-import { exportSelected, pickAndOpen, printActive, save, saveCopy } from '../actions';
+import { exportSelected, pickAndOpen, printActive, quitApp, save, saveCopy } from '../actions';
+import { installUpdate } from '../lib/updates';
+import { isTauri } from '../lib/fileAccess';
 import { actionTargets, describeTargets, useActionTargets, useActiveDoc, useStore } from '../store';
 import {
   ChevronDownIcon,
@@ -20,6 +22,7 @@ import {
   LockIcon,
   MergeIcon,
   PanelRightIcon,
+  PowerIcon,
   PrinterIcon,
   RedoIcon,
   RotateLeftIcon,
@@ -35,8 +38,6 @@ import {
   UndoIcon,
   UnlockIcon,
   FilePlusIcon,
-  PassportIcon,
-  TypeIcon,
 } from './icons';
 import { addBlankPage } from '../pageTools';
 import { Button, Divider, IconButton, MenuList, cx, useDismiss, type MenuItem } from './ui';
@@ -108,6 +109,7 @@ export function TopBar() {
   const selected = useStore((s) => s.selected);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const previewOpen = useStore((s) => s.previewOpen);
+  const update = useStore((s) => s.update);
   const printPinned = useStore((s) => s.printPinned);
   const railOpen = useStore((s) => s.railOpen);
   const { undo, redo, setDialog, setSidebarOpen, setPreviewOpen, setRailOpen, setPrintPinned, rotate, remove } = useStore.getState();
@@ -209,9 +211,7 @@ export function TopBar() {
 
   const moreItems: (MenuItem | 'sep')[] = [
     ...(narrow ? [...quick.map((q) => q.item), 'sep' as const] : []),
-    { label: 'Edit page (text, pictures)…', icon: <TypeIcon width={15} className="text-orange-500" />, disabled: !hasPages, onSelect: () => setDialog('editPage') },
     { label: 'Add blank page', icon: <FilePlusIcon width={15} className="text-sky-500" />, disabled: !doc, onSelect: () => addBlankPage() },
-    { label: 'Passport photos…', icon: <PassportIcon width={15} className="text-cyan-500" />, onSelect: () => setDialog('passport') },
     'sep',
     { label: 'Merge PDFs…', icon: <MergeIcon width={15} className="text-accent-500" />, onSelect: () => setDialog('merge') },
     { label: 'Split…', icon: <ScissorsIcon width={15} className="text-amber-500" />, disabled: !hasPages, onSelect: () => setDialog('split') },
@@ -305,6 +305,18 @@ export function TopBar() {
 
         <div className="min-w-2 flex-1" />
 
+        {update && (
+          <Button
+            variant="outline"
+            className="h-9 shrink-0 border-accent-500 px-2.5 text-accent-600"
+            title={update.notes ? `DreamPDF ${update.version}: ${update.notes}` : `Update to DreamPDF ${update.version}`}
+            onClick={() => installUpdate()}
+          >
+            <DownloadIcon width={16} height={16} />
+            <span className="@max-[60rem]:hidden">New update available</span>
+          </Button>
+        )}
+
         {hasDocs && (
           <IconButton
             label={
@@ -320,6 +332,11 @@ export function TopBar() {
             onClick={() => (inPages ? setPreviewOpen(!previewOpen) : setRailOpen(!railOpen))}
           >
             <PanelRightIcon width={17} height={17} />
+          </IconButton>
+        )}
+        {isTauri() && (
+          <IconButton label="Quit DreamPDF" className="hover:text-rose-500" onClick={() => quitApp()}>
+            <PowerIcon width={17} height={17} />
           </IconButton>
         )}
         <IconButton label="Settings" onClick={() => setDialog('settings')}>

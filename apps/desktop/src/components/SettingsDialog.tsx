@@ -1,10 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { getVersion } from '@tauri-apps/api/app';
 import type { ImageFit } from '@dreampdf/engine';
 import { THEMES, getThemeSetting, setThemeSetting, type ThemeName, type ThemeSetting } from '../lib/theme';
 import { applyImageFit } from '../actions';
+import { isTauri } from '../lib/fileAccess';
+import { autoCheckOn, checkForUpdate, installUpdate, setAutoCheck } from '../lib/updates';
 import { useStore } from '../store';
 import { KeyboardIcon, MonitorIcon } from './icons';
-import { Button, Dialog, cx } from './ui';
+import { Button, Dialog, MarginPicker, cx } from './ui';
 
 const FITS: { value: ImageFit; title: string; body: string }[] = [
   { value: 'a4', title: 'Fit to A4', body: 'Every image becomes a normal A4 sheet (210 × 297 mm, turned sideways for wide images), with a small white margin. Best for printing and sharing.' },
@@ -20,7 +23,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-const THEME_CHOICES: ThemeSetting[] = ['system', 'light', 'warm', 'mint', 'blue', 'dark', 'midnight', 'forest'];
+const LIGHT_THEMES: ThemeSetting[] = ['light', 'warm', 'mint', 'lavender', 'rose'];
+const DARK_THEMES: ThemeSetting[] = ['blue', 'dark', 'midnight', 'forest', 'ember', 'ocean', 'plum', 'wine', 'slate', 'olive'];
 
 /** Colours for the little previews (mirrors index.css). */
 const SWATCH: Record<ThemeName, { canvas: string; panel: string; tile: string; line: string; accent: string }> = {
@@ -29,8 +33,16 @@ const SWATCH: Record<ThemeName, { canvas: string; panel: string; tile: string; l
   dark: { canvas: '#0e0f11', panel: '#18191c', tile: '#292a2f', line: '#b4b6bd', accent: '#2f6fed' },
   warm: { canvas: '#efe3d5', panel: '#fffaf4', tile: '#f1e5d7', line: '#7e6352', accent: '#e8630f' },
   mint: { canvas: '#dcebe5', panel: '#fbfefd', tile: '#e2efe9', line: '#536f68', accent: '#0f8a7e' },
+  lavender: { canvas: '#e6e3f4', panel: '#fdfcff', tile: '#ebe8f6', line: '#655f88', accent: '#7247d6' },
+  rose: { canvas: '#f3e1e6', panel: '#fffbfc', tile: '#f6e7eb', line: '#80596a', accent: '#c92a72' },
   midnight: { canvas: '#000000', panel: '#0b0b0d', tile: '#1d1d21', line: '#b9bac1', accent: '#7c4fe0' },
   forest: { canvas: '#0a1310', panel: '#101c18', tile: '#1c3029', line: '#a6bcb2', accent: '#13866a' },
+  ember: { canvas: '#120d0a', panel: '#1d1613', tile: '#31261f', line: '#c4b2a6', accent: '#c2570f' },
+  ocean: { canvas: '#071417', panel: '#0d1f24', tile: '#193339', line: '#a3bfc5', accent: '#0e7f93' },
+  plum: { canvas: '#140c17', panel: '#1f1423', tile: '#34233b', line: '#c2aec8', accent: '#a82fa0' },
+  wine: { canvas: '#160a0d', panel: '#221116', tile: '#381e26', line: '#c9abb3', accent: '#b83240' },
+  slate: { canvas: '#11151b', panel: '#1a2029', tile: '#2c3542', line: '#b0b9c6', accent: '#2f75a8' },
+  olive: { canvas: '#0f110a', panel: '#191c11', tile: '#2b3022', line: '#b7bca3', accent: '#4f7a1d' },
 };
 
 /** A tiny mock window: backdrop, a side panel, a main card with a page and an accent button. */
@@ -56,11 +68,112 @@ function ThemeSwatch({ name }: { name: ThemeName }) {
   );
 }
 
+function ThemeCard({ t, on, onPick }: { t: ThemeSetting; on: boolean; onPick(t: ThemeSetting): void }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={on}
+      onClick={() => onPick(t)}
+      className={cx(
+        'flex flex-col items-center gap-1.5 rounded-lg p-1.5 pb-2 ring-1 transition-[box-shadow,background-color] duration-150',
+        on ? 'bg-accent-500/12 ring-2 ring-accent-500' : 'ring-line hover:bg-hover hover:ring-line-strong',
+      )}
+    >
+      {t === 'system' ? (
+        <span className="relative block h-12 w-full overflow-hidden rounded-md ring-1 ring-black/10">
+          <span className="absolute inset-0 [clip-path:polygon(0_0,100%_0,0_100%)]">
+            <ThemeSwatch name="light" />
+          </span>
+          <span className="absolute inset-0 [clip-path:polygon(100%_0,100%_100%,0_100%)]">
+            <ThemeSwatch name="blue" />
+          </span>
+        </span>
+      ) : (
+        <span className="block h-12 w-full overflow-hidden rounded-md ring-1 ring-black/10">
+          <ThemeSwatch name={t} />
+        </span>
+      )}
+      <span className={cx('flex items-center gap-1 text-xs', on ? 'font-semibold text-ink' : 'text-ink-muted')}>
+        {t === 'system' && <MonitorIcon width={12} height={12} />}
+        {t === 'system' ? 'System' : THEMES[t].label}
+      </span>
+    </button>
+  );
+}
+
+function ThemeGroup({ title, themes, theme, onPick }: { title: string; themes: ThemeSetting[]; theme: ThemeSetting; onPick(t: ThemeSetting): void }) {
+  return (
+    <div>
+      <h4 className="mb-1.5 text-xs font-semibold text-ink-muted">{title}</h4>
+      <div className="grid grid-cols-5 gap-2">
+        {themes.map((t) => (
+          <ThemeCard key={t} t={t} on={theme === t} onPick={onPick} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The version, a manual check, and whether to check by itself. */
+function UpdatesSection() {
+  const update = useStore((s) => s.update);
+  const [version, setVersion] = useState('');
+  const [auto, setAuto] = useState(autoCheckOn);
+  const [status, setStatus] = useState<'idle' | 'checking' | 'latest' | 'failed'>('idle');
+  useEffect(() => {
+    getVersion().then(setVersion, () => {});
+  }, []);
+  const checkNow = async () => {
+    setStatus('checking');
+    try {
+      setStatus((await checkForUpdate()) ? 'idle' : 'latest');
+    } catch {
+      setStatus('failed');
+    }
+  };
+  const said = { idle: '', checking: 'Checking…', latest: 'You have the latest version.', failed: "Couldn't reach GitHub. Are you online?" }[status];
+  return (
+    <Section title="Updates">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs text-ink-muted">Version {version}</span>
+        {update ? (
+          <Button variant="primary" onClick={() => installUpdate()}>
+            Update to {update.version}
+          </Button>
+        ) : (
+          <Button variant="outline" disabled={status === 'checking'} onClick={checkNow}>
+            Check for updates
+          </Button>
+        )}
+        {said && <span className="text-xs text-ink-muted">{said}</span>}
+      </div>
+      <label className="mt-2.5 flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+        <input
+          type="checkbox"
+          className="accent-accent-600"
+          checked={auto}
+          onChange={(e) => {
+            setAuto(e.target.checked);
+            setAutoCheck(e.target.checked);
+          }}
+        />
+        Check for new versions automatically. Only the check goes online; your files never do.
+      </label>
+    </Section>
+  );
+}
+
 export function SettingsDialog() {
   const imageFit = useStore((s) => s.imageFit);
+  const imageMargin = useStore((s) => s.imageMargin);
   const { setDialog } = useStore.getState();
   const [theme, setTheme] = useState(getThemeSetting);
   const close = () => setDialog(null);
+  const pick = (t: ThemeSetting) => {
+    setThemeSetting(t);
+    setTheme(t);
+  };
 
   return (
     <Dialog
@@ -79,47 +192,17 @@ export function SettingsDialog() {
     >
       <div className="divide-y divide-line">
         <Section title="Appearance">
-          <div className="grid grid-cols-4 gap-2" role="radiogroup" aria-label="Theme">
-            {THEME_CHOICES.map((t) => {
-              const on = theme === t;
-              return (
-                <button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={on}
-                  onClick={() => {
-                    setThemeSetting(t);
-                    setTheme(t);
-                  }}
-                  className={cx(
-                    'flex flex-col items-center gap-1.5 rounded-lg p-1.5 pb-2 ring-1 transition-[box-shadow,background-color] duration-150',
-                    on ? 'bg-accent-500/12 ring-2 ring-accent-500' : 'ring-line hover:bg-hover hover:ring-line-strong',
-                  )}
-                >
-                  {t === 'system' ? (
-                    <span className="relative block h-14 w-full overflow-hidden rounded-md ring-1 ring-black/10">
-                      <span className="absolute inset-0 [clip-path:polygon(0_0,100%_0,0_100%)]">
-                        <ThemeSwatch name="light" />
-                      </span>
-                      <span className="absolute inset-0 [clip-path:polygon(100%_0,100%_100%,0_100%)]">
-                        <ThemeSwatch name="blue" />
-                      </span>
-                    </span>
-                  ) : (
-                    <span className="block h-14 w-full overflow-hidden rounded-md ring-1 ring-black/10">
-                      <ThemeSwatch name={t} />
-                    </span>
-                  )}
-                  <span className={cx('flex items-center gap-1 text-xs', on ? 'font-semibold text-ink' : 'text-ink-muted')}>
-                    {t === 'system' && <MonitorIcon width={12} height={12} />}
-                    {t === 'system' ? 'System' : THEMES[t].label}
-                  </span>
-                </button>
-              );
-            })}
+          <div role="radiogroup" aria-label="Theme" className="space-y-3">
+            <div className="grid grid-cols-5 items-center gap-2">
+              <ThemeCard t="system" on={theme === 'system'} onPick={pick} />
+              <p className="col-span-4 pl-1 text-xs leading-relaxed text-ink-muted">
+                <strong className="block font-medium text-ink">Match Windows</strong>
+                Uses Blue when Windows is in dark mode and White in light mode.
+              </p>
+            </div>
+            <ThemeGroup title="Light" themes={LIGHT_THEMES} theme={theme} onPick={pick} />
+            <ThemeGroup title="Dark" themes={DARK_THEMES} theme={theme} onPick={pick} />
           </div>
-          <p className="mt-2 text-xs text-ink-muted">System uses Blue when Windows is in dark mode and White in light mode.</p>
         </Section>
 
         <Section title="Image pages">
@@ -147,7 +230,11 @@ export function SettingsDialog() {
               </label>
             ))}
           </div>
+          <div className="mt-3">
+            <MarginPicker value={imageMargin} disabled={imageFit !== 'a4'} onChange={(m) => applyImageFit(imageFit, m)} />
+          </div>
         </Section>
+        {isTauri() && <UpdatesSection />}
       </div>
     </Dialog>
   );

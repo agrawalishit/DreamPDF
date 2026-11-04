@@ -6,3 +6,4 @@ export * from './export';
 export * from './security';
 export * from './derive';
 export * from './compress';
+export * from './textbox';

@@ -5,3 +5,9 @@ target/
 .DS_Store
 .testfiles/
 release/
+
+# Local only
+.claude/settings.local.json
+ideas.md
+*.key
+*.key.pub

@@ -1,7 +1,7 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "DreamPDF",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.dreampdf.desktop",
   "build": {
     "frontendDist": "../dist",
@@ -19,15 +19,28 @@
         "minHeight": 480,
         "center": true,
         "resizable": true,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "zoomHotkeysEnabled": true
       }
     ],
     "security": {
       "csp": "default-src 'self' ipc: http://ipc.localhost; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' ipc: http://ipc.localhost blob: data:"
     }
   },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI5Q0U0MEEzRTA1Q0QyQTkKUldTcDBsemdvMERPdVNWa0lNb0k1N3JrN1hSV3JQazc0Z2VYbklvUzZuNHl6aTFzaEFuUG0rc0YK",
+      "endpoints": [
+        "https://github.com/agrawalishit/DreamPDF/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": [
       "nsis"
     ],

@@ -86,15 +86,15 @@ async function busy(label: string, task: () => Promise<void>): Promise<boolean> 
 const A4_PT: [number, number] = [595.28, 841.89];
 
 /**
- * Insert a blank page after the page being worked on (last selected, the preview page or the
- * page being read), the same size as that page as you see it; A4 in an empty document.
+ * Insert a blank page at index `place`, or after the page being worked on (last selected, the
+ * preview page or the page being read). It's the size of the page before it as you see it; A4
+ * in an empty document.
  */
-export async function addBlankPage(): Promise<void> {
+export async function addBlankPage(place?: number): Promise<void> {
   const doc = getActiveDoc();
   const s = useStore.getState();
   if (!doc) return;
-  const around = toolPages(doc);
-  const ref = around.at(-1);
+  const ref = place === undefined ? toolPages(doc).at(-1) : doc.pages[Math.max(0, place - 1)];
   let [w, h] = A4_PT;
   if (ref) {
     const src = sourceOf(ref);
@@ -104,7 +104,7 @@ export async function addBlankPage(): Promise<void> {
   }
   const source: Source = { id: newId('src'), kind: 'pdf', name: 'Blank page', bytes: await blankPdf(w, h), pageCount: 1 };
   s.registerSources([source]);
-  const at = ref ? doc.pages.indexOf(ref) + 1 : doc.pages.length;
+  const at = place ?? (ref ? doc.pages.indexOf(ref) + 1 : doc.pages.length);
   s.insert([{ id: newId(), sourceId: source.id, pageIndex: 0, rotation: 0 }], at);
   if (doc.view === 'read') requestAnimationFrame(() => (readerApi.goTo ? readerApi.goTo(at) : s.setReadIndex(at)));
 }
@@ -158,7 +158,7 @@ const at = (m: Mat, x: number, y: number): [number, number] => [m[0] * x + m[2] 
 /**
  * Turn pages by a small angle (`turn` degrees, clockwise as seen) and crop them to `rect` of
  * the turned page. Lossless: the page content is redrawn, not rasterised. The page's own
- * rotation is baked in; marks and objects follow.
+ * rotation is baked in; marks follow.
  */
 export async function applyRotateCrop(pages: PageRef[], rect: CropRect, turn: number): Promise<boolean> {
   return busy(`Straightening ${pages.length} page${pages.length === 1 ? '' : 's'}…`, async () => {
@@ -194,17 +194,12 @@ export async function applyRotateCrop(pages: PageRef[], rect: CropRect, turn: nu
       const source: Source = { id: newId('src'), kind: 'pdf', name: src.name, bytes, pageCount: items.length };
       derived.push({ source, from: id });
       items.forEach(({ page, matrix }, k) => {
-        const spin = (Math.atan2(matrix[1], matrix[0]) * 180) / Math.PI;
         replacements.set(page.id, {
           ...page,
           sourceId: source.id,
           pageIndex: k,
           rotation: 0,
           annotations: mapMarks(page.annotations, (x, y) => at(matrix, x, y)),
-          overlays: page.overlays?.map((o) => {
-            const [x, y] = at(matrix, o.x, o.y);
-            return { ...o, x, y, angle: o.angle + spin };
-          }),
         });
       });
     }
@@ -298,6 +293,61 @@ export interface ImageExport {
   baseName: string;
 }
 
+/** A page drawn as it would be exported, on a white canvas. */
+async function renderExported(pdf: Awaited<ReturnType<typeof openPdf>>, index: number, dpi: number) {
+  const page = await pdf.getPage(index + 1);
+  const vp = page.getViewport({ scale: dpi / 72 });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(vp.width);
+  canvas.height = Math.ceil(vp.height);
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, viewport: vp }).promise;
+  return canvas;
+}
+
+/** Sharp enough to print or paste into a document, small enough for the clipboard. */
+const PAGE_IMAGE_DPI = 200;
+
+/** One page of `doc` as a PNG, with numbers and marks. */
+async function pagePng(doc: Doc, index: number): Promise<Blob> {
+  const pdf = await openPdf(await build(doc.pages, doc));
+  try {
+    const canvas = await renderExported(pdf, index, PAGE_IMAGE_DPI);
+    const bytes = await toBytes(canvas, 'image/png');
+    release(canvas);
+    return new Blob([bytes as BlobPart], { type: 'image/png' });
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
+}
+
+/** Put a page on the clipboard as a picture. */
+export async function copyPageImage(doc: Doc, index: number): Promise<void> {
+  const s = useStore.getState();
+  // The promise goes straight in: the browser only allows this right after the click.
+  const png = pagePng(doc, index);
+  const ok = await busy('Copying page…', () => navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]));
+  if (ok) s.toast('success', `Page ${index + 1} copied as an image`);
+}
+
+/** Save one page as a PNG, straight to the save dialog. */
+export function savePageImage(doc: Doc, index: number): Promise<boolean> {
+  return savePagesAsImages(doc, { indices: [index], format: 'png', dpi: PAGE_IMAGE_DPI, quality: 0.9, baseName: stripExtension(doc.name) });
+}
+
+/** Save one page as its own PDF. */
+export async function savePagePdf(doc: Doc, index: number): Promise<void> {
+  const page = doc.pages[index];
+  if (!page) return;
+  await run(
+    'Building PDF…',
+    async () => fileAccess.saveFile({ name: `${stripExtension(doc.name)}_p${index + 1}.pdf`, bytes: await build([page], doc) }),
+    (w) => `Saved page ${index + 1} to ${w}`,
+  );
+}
+
 /** Save pages (as they'd be exported: numbers, marks, rotation) as image files. */
 export async function savePagesAsImages(doc: Doc, opts: ImageExport): Promise<boolean> {
   const s = useStore.getState();
@@ -308,15 +358,7 @@ export async function savePagesAsImages(doc: Doc, opts: ImageExport): Promise<bo
       for (const [k, i] of opts.indices.entries()) {
         s.setBusy(`Rendering page ${k + 1} of ${opts.indices.length}…`);
         await nextFrame();
-        const page = await pdf.getPage(i + 1);
-        const vp = page.getViewport({ scale: opts.dpi / 72 });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.ceil(vp.width);
-        canvas.height = Math.ceil(vp.height);
-        const ctx = canvas.getContext('2d')!;
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvas, viewport: vp }).promise;
+        const canvas = await renderExported(pdf, i, opts.dpi);
         const jpg = opts.format === 'jpg';
         files.push({
           name: `${opts.baseName}_p${i + 1}.${opts.format}`,

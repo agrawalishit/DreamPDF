@@ -10,13 +10,12 @@ import {
   type PDFPage,
 } from '@cantoo/pdf-lib';
 import {
+  DEFAULT_IMAGE_MARGIN,
   HIGHLIGHTER_OPACITY,
-  TEXT_ASCENT,
-  TEXT_LINE_HEIGHT,
   type Annotation,
-  type Overlay,
   type ExportOptions,
   type ImageFit,
+  type MarkImage,
   type NumberFont,
   type NumberPosition,
   type NumberStyle,
@@ -25,10 +24,10 @@ import {
   type Source,
 } from './types';
 import { ExportError, PasswordError } from './errors';
+import { boxFrame, embedTextFont, layoutTextBox, type FontId } from './textbox';
 
 /** A4 in points. */
 const A4: [number, number] = [595.28, 841.89];
-const IMAGE_MARGIN = 24;
 
 export async function loadPdf(bytes: Uint8Array, name = 'file'): Promise<PDFDocument> {
   try {
@@ -91,7 +90,20 @@ export async function exportPdf(
     sorted.forEach((idx, k) => pool.set(`${sourceId}:${idx}`, [copies[k] as PDFPage]));
   }
 
-  const embeds: OverlayEmbeds = { images: new Map(), fonts: new Map() };
+  const textFonts = new Map<FontId, Promise<PDFFont>>();
+  const textFont = (id: FontId) => {
+    if (!textFonts.has(id)) textFonts.set(id, embedTextFont(out, id));
+    return textFonts.get(id)!;
+  };
+
+  // A picture pasted on several pages (or a duplicated page) is stored once.
+  const markImages = new Map<Uint8Array, Promise<PDFImage>>();
+  const markImage = (img: MarkImage) => {
+    const bytes = img.baked ?? img.bytes;
+    if (!markImages.has(bytes)) markImages.set(bytes, img.baked || img.mime === 'image/png' ? out.embedPng(bytes) : out.embedJpg(bytes));
+    return markImages.get(bytes)!;
+  };
+
   for (const ref of pages) {
     const s = getSource(ref.sourceId);
     let page: PDFPage;
@@ -105,66 +117,21 @@ export async function exportPdf(
       }
       out.addPage(page);
     } else {
-      page = await addImagePage(out, s, options.imageFit ?? 'a4');
+      page = await addImagePage(out, s, options.imageFit ?? 'a4', options.imageMargin);
     }
     if (ref.rotation !== 0) {
       page.setRotation(degrees((page.getRotation().angle + ref.rotation) % 360));
     }
-    if (ref.overlays?.length) await drawOverlays(out, page, ref.overlays, embeds);
-    ref.annotations?.forEach((a) => drawAnnotation(page, a));
+    for (const a of ref.annotations ?? []) {
+      if (a.kind === 'text') await drawTextBox(page, a, textFont);
+      else if (a.kind === 'image') await drawImageMark(page, a, markImage);
+      else drawAnnotation(page, a);
+    }
   }
 
   if (options.pageNumbers) await stampPageNumbers(out, options.pageNumbers);
 
   return out.save();
-}
-
-/** Pictures and fonts embedded once per export, however many pages use them. */
-interface OverlayEmbeds {
-  images: Map<Uint8Array, PDFImage>;
-  fonts: Map<string, PDFFont>;
-}
-
-/** A point on an overlay box (u along its width, v up its height) in page user space. */
-const boxPoint = (o: Overlay, u: number, v: number) => {
-  const a = (o.angle * Math.PI) / 180;
-  return { x: o.x + u * Math.cos(a) - v * Math.sin(a), y: o.y + u * Math.sin(a) + v * Math.cos(a) };
-};
-
-async function drawOverlays(out: PDFDocument, page: PDFPage, overlays: readonly Overlay[], embeds: OverlayEmbeds) {
-  for (const o of overlays) {
-    const opacity = o.opacity ?? 1;
-    if (o.kind === 'image' && o.image) {
-      let img = embeds.images.get(o.image.bytes);
-      if (!img) {
-        img = o.image.mime === 'image/png' ? await out.embedPng(o.image.bytes) : await out.embedJpg(o.image.bytes);
-        embeds.images.set(o.image.bytes, img);
-      }
-      page.drawImage(img, { x: o.x, y: o.y, width: o.w, height: o.h, rotate: degrees(o.angle), opacity });
-    } else if (o.kind === 'text' && o.text) {
-      const key = `${o.font ?? 'sans'}:${o.bold ? 1 : 0}`;
-      let font = embeds.fonts.get(key);
-      if (!font) {
-        font = await out.embedFont(FONTS[o.font ?? 'sans'][o.bold ? 1 : 0]);
-        embeds.fonts.set(key, font);
-      }
-      const size = o.size ?? 14;
-      const color = hexToRgb(o.color ?? '#000000');
-      // The built-in fonts only cover Latin text; anything else would silently vanish.
-      const supported = new Set(font.getCharacterSet());
-      const bad = [...o.text].find((ch) => ch !== '\n' && !supported.has(ch.codePointAt(0)!));
-      if (bad) {
-        throw new ExportError(
-          `The text "${o.text.slice(0, 30)}" has characters the built-in fonts can't show ("${bad}"). Use Latin letters, numbers and common symbols.`,
-        );
-      }
-      o.text.split('\n').forEach((line, i) => {
-        if (!line) return;
-        const p = boxPoint(o, 0, o.h - size * TEXT_ASCENT - i * size * TEXT_LINE_HEIGHT);
-        page.drawText(line, { x: p.x, y: p.y, size, font, color, opacity, rotate: degrees(o.angle) });
-      });
-    }
-  }
 }
 
 function hexToRgb(hex: string) {
@@ -193,33 +160,101 @@ function drawAnnotation(page: PDFPage, a: Annotation): void {
   });
 }
 
+/** Draw a picture mark into its box. */
+async function drawImageMark(page: PDFPage, a: Annotation, embed: (img: MarkImage) => Promise<PDFImage>): Promise<void> {
+  if (!a.image) return;
+  const f = boxFrame(a.points);
+  // Like rectangles, images rotate about their lower-left corner.
+  page.drawImage(await embed(a.image), {
+    x: f.x + f.vx * f.height,
+    y: f.y + f.vy * f.height,
+    width: f.width,
+    height: f.height,
+    rotate: degrees((Math.atan2(f.uy, f.ux) * 180) / Math.PI),
+    opacity: a.image.opacity,
+  });
+  drawOutline(page, a, a.image.radius * Math.min(f.width, f.height), a.image.opacity);
+}
+
+/** `c` of a Bézier quarter circle of radius 1. */
+const CIRCLE = 0.5523;
+
+/** A box's outline, along the inside of its edge. `radius` is the box's own corner radius. */
+function drawOutline(page: PDFPage, a: Annotation, radius: number, opacity: number): void {
+  if (!a.outline || a.outline.width <= 0) return;
+  const f = boxFrame(a.points);
+  const inset = Math.min(a.outline.width, f.width, f.height) / 2;
+  const [x0, y0, x1, y1] = [inset, inset, f.width - inset, f.height - inset];
+  const r = Math.min(Math.max(0, radius - inset), (x1 - x0) / 2, (y1 - y0) / 2);
+  const k = r * (1 - CIRCLE);
+  // drawSvgPath works y down from (x, y): exactly the box's own axes.
+  const d = [
+    `M ${x0 + r} ${y0} L ${x1 - r} ${y0}`,
+    `C ${x1 - k} ${y0} ${x1} ${y0 + k} ${x1} ${y0 + r} L ${x1} ${y1 - r}`,
+    `C ${x1} ${y1 - k} ${x1 - k} ${y1} ${x1 - r} ${y1} L ${x0 + r} ${y1}`,
+    `C ${x0 + k} ${y1} ${x0} ${y1 - k} ${x0} ${y1 - r} L ${x0} ${y0 + r}`,
+    `C ${x0} ${y0 + k} ${x0 + k} ${y0} ${x0 + r} ${y0} Z`,
+  ].join(' ');
+  page.drawSvgPath(d, {
+    x: f.x,
+    y: f.y,
+    rotate: degrees((Math.atan2(f.uy, f.ux) * 180) / Math.PI),
+    borderColor: hexToRgb(a.outline.color),
+    borderWidth: a.outline.width,
+    borderOpacity: opacity,
+  });
+}
+
+/** Draw a text box: background, then its lines, along the box's own axes. */
+async function drawTextBox(page: PDFPage, a: Annotation, font: (id: FontId) => Promise<PDFFont>): Promise<void> {
+  const c = a.text;
+  if (!c) return;
+  const f = boxFrame(a.points);
+  const at = (x: number, y: number) => ({ x: f.x + f.ux * x + f.vx * y, y: f.y + f.uy * x + f.vy * y });
+  const rotate = degrees((Math.atan2(f.uy, f.ux) * 180) / Math.PI);
+  if (c.bg && c.bgOpacity > 0) {
+    // pdf-lib rotates a rectangle about its lower-left corner.
+    page.drawRectangle({ ...at(0, f.height), width: f.width, height: f.height, rotate, color: hexToRgb(c.bg), opacity: c.bgOpacity });
+  }
+  drawOutline(page, a, 0, 1);
+  const color = hexToRgb(a.color);
+  const { size, lines } = layoutTextBox(c, f.width, f.height);
+  for (const line of lines) {
+    for (const run of line.runs) {
+      if (run.text.trim()) page.drawText(run.text, { ...at(run.x, line.y), size, font: await font(run.font), color, rotate });
+    }
+  }
+}
+
 /** A one-page PDF containing the image (used to treat images like any other document). */
 export async function imageToPdf(
   bytes: Uint8Array,
   mime: 'image/png' | 'image/jpeg',
   fit: ImageFit = 'a4',
+  margin = DEFAULT_IMAGE_MARGIN,
 ): Promise<Uint8Array> {
   const out = await PDFDocument.create();
-  await addImagePage(out, { id: 'img', kind: 'image', name: 'image', bytes, pageCount: 1, mime }, fit);
+  await addImagePage(out, { id: 'img', kind: 'image', name: 'image', bytes, pageCount: 1, mime }, fit, margin);
   return out.save();
 }
 
-async function addImagePage(out: PDFDocument, s: Source, fit: 'a4' | 'original'): Promise<PDFPage> {
+async function addImagePage(out: PDFDocument, s: Source, fit: ImageFit, margin = DEFAULT_IMAGE_MARGIN): Promise<PDFPage> {
   const img = s.mime === 'image/png' ? await out.embedPng(s.bytes) : await out.embedJpg(s.bytes);
-  if (fit === 'original') {
-    const page = out.addPage([img.width, img.height]);
-    page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
-    return page;
-  }
-  // Fit inside A4 (portrait or landscape to match the image), keep aspect ratio, centred.
-  const landscape = img.width > img.height;
-  const [pw, ph] = landscape ? [A4[1], A4[0]] : A4;
-  const scale = Math.min((pw - 2 * IMAGE_MARGIN) / img.width, (ph - 2 * IMAGE_MARGIN) / img.height, 1);
-  const w = img.width * scale;
-  const h = img.height * scale;
+  const { pw, ph, x, y, w, h } = imagePlacement(img.width, img.height, fit, margin);
   const page = out.addPage([pw, ph]);
-  page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h });
+  page.drawImage(img, { x, y, width: w, height: h });
   return page;
+}
+
+/** Page size and where the image goes on it. */
+export function imagePlacement(iw: number, ih: number, fit: ImageFit, margin = DEFAULT_IMAGE_MARGIN) {
+  if (fit === 'original') return { pw: iw, ph: ih, x: 0, y: 0, w: iw, h: ih };
+  // Fill A4 up to the margin (portrait or landscape to match the image), keep aspect ratio, centred.
+  const [pw, ph] = iw > ih ? [A4[1], A4[0]] : A4;
+  const scale = Math.min((pw - 2 * margin) / iw, (ph - 2 * margin) / ih);
+  const w = iw * scale;
+  const h = ih * scale;
+  return { pw, ph, x: (pw - w) / 2, y: (ph - h) / 2, w, h };
 }
 
 function toRoman(n: number): string {

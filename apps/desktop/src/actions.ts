@@ -5,13 +5,16 @@ import {
   exportPdf,
   imageToPdf,
   pagesOfSource,
+  refitImagePdf,
   type ImageFit,
   type PageRef,
 } from '@dreampdf/engine';
 import { invoke } from '@tauri-apps/api/core';
 import { confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
+import { bakeImageMarks } from './lib/markImage';
 import { renderForPrint } from './lib/print';
+import { textFontsReady } from './lib/textFonts';
 import { loadLocked, loadSources, stripExtension, type Loaded } from './lib/sources';
 import { askPassword } from './components/PasswordPrompt';
 import { invalidateSource } from './lib/thumbnails';
@@ -24,7 +27,7 @@ async function load(files: PickedFile[]): Promise<Loaded[]> {
   const s = useStore.getState();
   s.setBusy(files.length === 1 ? `Opening ${files[0]!.name}…` : `Opening ${files.length} files…`);
   try {
-    const { loaded, errors, locked } = await loadSources(files, s.imageFit);
+    const { loaded, errors, locked } = await loadSources(files, s.imageFit, s.imageMargin);
     errors.forEach((e) => s.toast('error', e));
     s.setBusy(null);
     for (const f of locked) {
@@ -129,22 +132,41 @@ export async function imagesToPdf(files: PickedFile[]): Promise<boolean> {
 }
 
 /** Change how images become pages, and rebuild every image page already open. */
-export async function applyImageFit(fit: ImageFit): Promise<void> {
+export async function applyImageFit(fit: ImageFit, margin = useStore.getState().imageMargin): Promise<void> {
   const s = useStore.getState();
   s.setImageFit(fit);
-  for (const [id, img] of Object.entries(s.images)) {
-    const src = useStore.getState().sources.get(id);
-    if (!src) continue;
-    const bytes = await imageToPdf(img.bytes, img.mime, fit);
-    invalidateSource(id);
-    useStore.getState().replaceSource({ ...src, bytes });
+  s.setImageMargin(margin);
+  const ids = Object.keys(s.images).filter((id) => s.sources.has(id));
+  if (ids.length === 0) return;
+  s.setBusy(ids.length === 1 ? 'Updating image page…' : `Updating ${ids.length} image pages…`);
+  try {
+    // All in one update, so the page lists re-render once. Only the page layout changes;
+    // the full rebuild (which decodes the image) is just a fallback.
+    const rebuilt = await Promise.all(
+      ids.map(async (id) => {
+        const src = s.sources.get(id)!;
+        const img = s.images[id]!;
+        return { ...src, bytes: (await refitImagePdf(src.bytes, fit, margin).catch(() => null)) ?? (await imageToPdf(img.bytes, img.mime, fit, margin)) };
+      }),
+    );
+    const sources = new Map(useStore.getState().sources);
+    for (const src of rebuilt) {
+      invalidateSource(src.id);
+      sources.set(src.id, src);
+    }
+    useStore.setState({ sources });
+  } catch (e) {
+    s.toast('error', errorText(e));
+  } finally {
+    s.setBusy(null);
   }
 }
 
 /** A PDF of `pages`, with the active document's page numbers (renumbered for this output). */
 export async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
-  const { sources, imageFit } = useStore.getState();
-  return exportPdf(sources, pages, { imageFit, pageNumbers: doc?.numbers });
+  const { sources, imageFit, imageMargin } = useStore.getState();
+  if (pages.some((p) => p.annotations?.some((a) => a.kind === 'text'))) await textFontsReady;
+  return exportPdf(sources, await bakeImageMarks(pages), { imageFit, imageMargin, pageNumbers: doc?.numbers });
 }
 
 /** The whole document as saved: built, then locked again if it has a password. */
@@ -273,6 +295,13 @@ export async function printActive(): Promise<void> {
   } finally {
     s.setBusy(null);
   }
+}
+
+/** Really close DreamPDF (the window's X only hides it), after warning about unsaved changes. */
+export async function quitApp(): Promise<void> {
+  const dirty = useStore.getState().docs.some((d) => d.dirty);
+  if (dirty && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit'))) return;
+  await invoke('quit_app');
 }
 
 // ---- bookmarks ----------------------------------------------------------------

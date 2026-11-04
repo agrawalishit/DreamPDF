@@ -12,7 +12,6 @@ import {
   CopyIcon,
   CropIcon,
   FilePlusIcon,
-  TypeIcon,
   ExtractIcon,
   ImageDownIcon,
   RotateLeftIcon,
@@ -190,7 +189,7 @@ export function PageRail({ width }: { width: number }) {
     exportPages(pages.filter((p) => t.has(p.id)), docFileName(doc, ' (extract)'));
   };
   /** Page tools open on the targets: make sure they're the selection. */
-  const openTool = (d: 'crop' | 'enhance' | 'toImages' | 'editPage') => {
+  const openTool = (d: 'crop' | 'enhance' | 'toImages') => {
     if (!n) {
       const cur = pages[readIndex];
       if (cur) select(cur.id, 'single');
@@ -290,7 +289,6 @@ export function PageRail({ width }: { width: number }) {
                 { label: 'Duplicate', icon: <CopyIcon width={15} />, onSelect: () => duplicate(railTargets()) },
                 'sep',
                 { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={15} />, onSelect: extract },
-                { label: 'Edit page (text, pictures)…', icon: <TypeIcon width={15} />, onSelect: () => openTool('editPage') },
                 { label: 'Add blank page after', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
                 { label: 'Crop & straighten…', icon: <CropIcon width={15} />, onSelect: () => openTool('crop') },
                 { label: 'Enhance for print…', icon: <SparklesIcon width={15} />, onSelect: () => openTool('enhance') },

@@ -1,6 +1,19 @@
-import { PDFDocument, concatTransformationMatrix, drawObject, popGraphicsState, pushGraphicsState, rgb } from '@cantoo/pdf-lib';
+import {
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFRef,
+  PDFStream,
+  concatTransformationMatrix,
+  drawObject,
+  popGraphicsState,
+  pushGraphicsState,
+  rgb,
+} from '@cantoo/pdf-lib';
 import { ExportError } from './errors';
-import { loadPdf } from './export';
+import { imagePlacement, loadPdf } from './export';
+import type { ImageFit } from './types';
 
 /** A rectangle in a page's PDF user space: [x1, y1, x2, y2] (points, y up). */
 export type Box = [number, number, number, number];
@@ -70,48 +83,40 @@ export async function transformPdfPages(
   return out.save();
 }
 
+/**
+ * Change how a one-image page (made by `imageToPdf`) is laid out, without touching the image:
+ * only the page size and the drawing instruction change. Decoding a big PNG again takes
+ * seconds; this takes milliseconds. Null if the PDF isn't a single-image page.
+ */
+export async function refitImagePdf(bytes: Uint8Array, fit: ImageFit, margin?: number): Promise<Uint8Array | null> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+  if (doc.getPageCount() !== 1) return null;
+  const page = doc.getPage(0);
+  const xobjects = page.node.Resources()?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  const entry = xobjects?.entries()[0];
+  if (!entry || !(entry[1] instanceof PDFRef)) return null;
+  const image = doc.context.lookup(entry[1]);
+  if (!(image instanceof PDFStream)) return null;
+  const iw = image.dict.lookup(PDFName.of('Width'));
+  const ih = image.dict.lookup(PDFName.of('Height'));
+  if (!(iw instanceof PDFNumber) || !(ih instanceof PDFNumber)) return null;
+  const { pw, ph, x, y, w, h } = imagePlacement(iw.asNumber(), ih.asNumber(), fit, margin);
+  page.node.set(PDFName.of('MediaBox'), doc.context.obj([0, 0, pw, ph]));
+  page.node.delete(PDFName.of('CropBox'));
+  const content = doc.context.contentStream([
+    pushGraphicsState(),
+    concatTransformationMatrix(w, 0, 0, h, x, y),
+    drawObject(entry[0]),
+    popGraphicsState(),
+  ]);
+  page.node.set(PDFName.of('Contents'), doc.context.register(content));
+  return doc.save();
+}
+
 /** `count` blank pages of `width` x `height` points. */
 export async function blankPdf(width: number, height: number, count = 1): Promise<Uint8Array> {
   const out = await PDFDocument.create();
   for (let i = 0; i < count; i++) out.addPage([width, height]);
-  return out.save();
-}
-
-/** One picture on a sheet, placed by its top-left corner (points from the sheet's top-left). */
-export interface SheetItem {
-  image: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' };
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/**
- * Sheets of pictures (e.g. passport photos): each page lists where its pictures go.
- * `border` draws a thin cutting line (points) around each picture.
- */
-export async function photoSheetPdf(
-  pages: readonly { width: number; height: number; items: readonly SheetItem[] }[],
-  border = 0,
-): Promise<Uint8Array> {
-  if (pages.length === 0) throw new ExportError('Nothing to place.');
-  const out = await PDFDocument.create();
-  const cache = new Map<Uint8Array, Awaited<ReturnType<PDFDocument['embedPng']>>>();
-  for (const sheet of pages) {
-    const page = out.addPage([sheet.width, sheet.height]);
-    for (const it of sheet.items) {
-      let img = cache.get(it.image.bytes);
-      if (!img) {
-        img = it.image.mime === 'image/png' ? await out.embedPng(it.image.bytes) : await out.embedJpg(it.image.bytes);
-        cache.set(it.image.bytes, img);
-      }
-      const y = sheet.height - it.y - it.h;
-      page.drawImage(img, { x: it.x, y, width: it.w, height: it.h });
-      if (border > 0) {
-        page.drawRectangle({ x: it.x, y, width: it.w, height: it.h, borderColor: rgb(0.35, 0.35, 0.35), borderWidth: border });
-      }
-    }
-  }
   return out.save();
 }
 

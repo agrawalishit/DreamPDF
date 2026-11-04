@@ -89,6 +89,58 @@
   --accent-700: oklch(0.45 0.09 184);
 }
 
+/* Lavender: pale violet whites with a violet accent. */
+[data-theme='lavender'] {
+  --canvas: #e6e3f4;
+  --panel: #fdfcff;
+  --sunken: #f3f1fa;
+  --elevated: #ffffff;
+  --tile: #ebe8f6;
+  --tile-hover: #e0dcf1;
+  --line: #e0dcf0;
+  --line-strong: #c8c2e0;
+  --ink: #1b1733;
+  --ink-muted: #453f66;
+  --ink-faint: #655f88;
+  --hover: rgb(124 58 237 / 0.07);
+  --press: rgb(124 58 237 / 0.12);
+  --glow: rgb(139 92 246 / 0.55);
+  --card-shadow: 0 1px 2px rgb(40 20 90 / 0.06), 0 4px 16px -6px rgb(40 20 90 / 0.12);
+  --accent-50: oklch(0.97 0.02 292);
+  --accent-100: oklch(0.93 0.05 292);
+  --accent-300: oklch(0.8 0.11 292);
+  --accent-400: oklch(0.7 0.16 292);
+  --accent-500: oklch(0.61 0.19 292);
+  --accent-600: oklch(0.53 0.19 292);
+  --accent-700: oklch(0.46 0.17 292);
+}
+
+/* Rose: soft blush whites with a pink accent. */
+[data-theme='rose'] {
+  --canvas: #f3e1e6;
+  --panel: #fffbfc;
+  --sunken: #faf0f3;
+  --elevated: #ffffff;
+  --tile: #f6e7eb;
+  --tile-hover: #f0dae1;
+  --line: #efdde3;
+  --line-strong: #dfc2cc;
+  --ink: #2c1720;
+  --ink-muted: #5e3a48;
+  --ink-faint: #80596a;
+  --hover: rgb(219 39 119 / 0.07);
+  --press: rgb(219 39 119 / 0.12);
+  --glow: rgb(236 72 153 / 0.5);
+  --card-shadow: 0 1px 2px rgb(80 15 45 / 0.06), 0 4px 16px -6px rgb(80 15 45 / 0.12);
+  --accent-50: oklch(0.97 0.02 355);
+  --accent-100: oklch(0.93 0.05 355);
+  --accent-300: oklch(0.82 0.11 355);
+  --accent-400: oklch(0.72 0.17 355);
+  --accent-500: oklch(0.63 0.2 357);
+  --accent-600: oklch(0.55 0.2 360);
+  --accent-700: oklch(0.48 0.18 2);
+}
+
 /* Blue: deep navy with a bright blue accent. */
 [data-theme='blue'] {
   --canvas: #0b1120;
@@ -189,6 +241,162 @@
   --accent-500: oklch(0.64 0.14 161);
   --accent-600: oklch(0.53 0.12 163);
   --accent-700: oklch(0.46 0.1 165);
+}
+
+/* Ember: warm charcoal with an orange accent. */
+[data-theme='ember'] {
+  --canvas: #120d0a;
+  --panel: #1d1613;
+  --sunken: #17110e;
+  --elevated: #272019;
+  --tile: #261d18;
+  --tile-hover: #31261f;
+  --line: #2e241e;
+  --line-strong: #44362d;
+  --ink: #f2e9e2;
+  --ink-muted: #c4b2a6;
+  --ink-faint: #9d8a7e;
+  --hover: rgb(253 186 116 / 0.08);
+  --press: rgb(253 186 116 / 0.14);
+  --glow: rgb(251 146 60 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 60);
+  --accent-100: oklch(0.93 0.05 58);
+  --accent-300: oklch(0.83 0.11 55);
+  --accent-400: oklch(0.75 0.15 50);
+  --accent-500: oklch(0.67 0.17 46);
+  --accent-600: oklch(0.55 0.16 42);
+  --accent-700: oklch(0.48 0.14 40);
+}
+
+/* Ocean: deep teal with a cyan accent. */
+[data-theme='ocean'] {
+  --canvas: #071417;
+  --panel: #0d1f24;
+  --sunken: #0a191d;
+  --elevated: #13292f;
+  --tile: #12272c;
+  --tile-hover: #193339;
+  --line: #172e34;
+  --line-strong: #254650;
+  --ink: #e2f0f2;
+  --ink-muted: #a3bfc5;
+  --ink-faint: #7f9ba2;
+  --hover: rgb(103 232 249 / 0.08);
+  --press: rgb(103 232 249 / 0.14);
+  --glow: rgb(34 211 238 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 215);
+  --accent-100: oklch(0.93 0.05 215);
+  --accent-300: oklch(0.83 0.1 215);
+  --accent-400: oklch(0.74 0.12 215);
+  --accent-500: oklch(0.65 0.12 216);
+  --accent-600: oklch(0.53 0.1 218);
+  --accent-700: oklch(0.46 0.09 220);
+}
+
+/* Plum: dark aubergine with a magenta accent. */
+[data-theme='plum'] {
+  --canvas: #140c17;
+  --panel: #1f1423;
+  --sunken: #19101d;
+  --elevated: #2a1c30;
+  --tile: #281a2e;
+  --tile-hover: #34233b;
+  --line: #2f2036;
+  --line-strong: #463250;
+  --ink: #f1e8f3;
+  --ink-muted: #c2aec8;
+  --ink-faint: #9b85a2;
+  --hover: rgb(232 121 249 / 0.08);
+  --press: rgb(232 121 249 / 0.14);
+  --glow: rgb(217 70 239 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 325);
+  --accent-100: oklch(0.93 0.05 325);
+  --accent-300: oklch(0.82 0.11 325);
+  --accent-400: oklch(0.72 0.17 325);
+  --accent-500: oklch(0.64 0.2 325);
+  --accent-600: oklch(0.54 0.2 325);
+  --accent-700: oklch(0.47 0.18 325);
+}
+
+/* Wine: deep burgundy with a warm red accent. */
+[data-theme='wine'] {
+  --canvas: #160a0d;
+  --panel: #221116;
+  --sunken: #1b0d11;
+  --elevated: #2e181e;
+  --tile: #2b161c;
+  --tile-hover: #381e26;
+  --line: #331b22;
+  --line-strong: #4d2c36;
+  --ink: #f4e7ea;
+  --ink-muted: #c9abb3;
+  --ink-faint: #a3848d;
+  --hover: rgb(253 164 175 / 0.08);
+  --press: rgb(253 164 175 / 0.14);
+  --glow: rgb(244 63 94 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 15);
+  --accent-100: oklch(0.93 0.05 15);
+  --accent-300: oklch(0.82 0.09 15);
+  --accent-400: oklch(0.72 0.15 15);
+  --accent-500: oklch(0.64 0.19 15);
+  --accent-600: oklch(0.54 0.19 18);
+  --accent-700: oklch(0.47 0.17 20);
+}
+
+/* Slate: cool steel grey with a sky-blue accent. */
+[data-theme='slate'] {
+  --canvas: #11151b;
+  --panel: #1a2029;
+  --sunken: #151a22;
+  --elevated: #232b36;
+  --tile: #222a35;
+  --tile-hover: #2c3542;
+  --line: #29313d;
+  --line-strong: #3d4757;
+  --ink: #e8ecf2;
+  --ink-muted: #b0b9c6;
+  --ink-faint: #8a95a5;
+  --hover: rgb(186 230 253 / 0.08);
+  --press: rgb(186 230 253 / 0.14);
+  --glow: rgb(56 189 248 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 230);
+  --accent-100: oklch(0.93 0.05 230);
+  --accent-300: oklch(0.83 0.09 230);
+  --accent-400: oklch(0.74 0.12 232);
+  --accent-500: oklch(0.66 0.13 235);
+  --accent-600: oklch(0.53 0.13 240);
+  --accent-700: oklch(0.46 0.12 245);
+}
+
+/* Olive: dark moss with a lime accent. */
+[data-theme='olive'] {
+  --canvas: #0f110a;
+  --panel: #191c11;
+  --sunken: #14160d;
+  --elevated: #23271a;
+  --tile: #21251a;
+  --tile-hover: #2b3022;
+  --line: #292e1f;
+  --line-strong: #3f4630;
+  --ink: #eceee0;
+  --ink-muted: #b7bca3;
+  --ink-faint: #91967e;
+  --hover: rgb(217 249 157 / 0.08);
+  --press: rgb(217 249 157 / 0.14);
+  --glow: rgb(163 230 53 / 0.65);
+  --card-shadow: none;
+  --accent-50: oklch(0.97 0.02 115);
+  --accent-100: oklch(0.94 0.06 115);
+  --accent-300: oklch(0.87 0.13 115);
+  --accent-400: oklch(0.78 0.16 118);
+  --accent-500: oklch(0.7 0.16 120);
+  --accent-600: oklch(0.5 0.12 125);
+  --accent-700: oklch(0.43 0.1 128);
 }
 
 @theme inline {

@@ -11,12 +11,16 @@ import {
   type Annotation,
   type ImageFit,
   type LockOptions,
-  type Overlay,
   type PageNumberOptions,
   type PageRef,
   type Source,
+  type TextAlign,
+  type TextContent,
+  type TextFont,
 } from '@dreampdf/engine';
+import { DEFAULT_IMAGE_MARGIN } from '@dreampdf/engine';
 import type { Bookmark } from './lib/fileAccess';
+import type { Guides } from './lib/snap';
 import { noteTransition } from './lib/viewTransition';
 
 /**
@@ -40,11 +44,9 @@ export type Dialog =
   | 'toImages'
   | 'imagesToPdf'
   | 'crop'
-  | 'enhance'
-  | 'editPage'
-  | 'passport';
+  | 'enhance';
 export type View = 'pages' | 'read';
-export type Tool = 'hand' | 'pen' | 'highlighter' | 'line' | 'eraser';
+export type Tool = 'hand' | 'pointer' | 'pen' | 'highlighter' | 'line' | 'eraser' | 'text';
 /** Reader zoom that follows the window: whole width, whole page, or none (manual). */
 export type Fit = 'width' | 'page' | null;
 
@@ -74,7 +76,76 @@ export interface Doc {
   numbers?: PageNumberOptions;
   /** Password the file had when opened (or was given); Save and Save a copy keep it. */
   protection?: LockOptions;
+  /** Key of the last change: another change with the same key joins its undo step. */
+  mergeKey?: string;
+  /** Guides by page id. On-screen helpers: never in undo, never saved. */
+  guides?: Record<string, Guides>;
 }
+
+/** The mark being moved or edited in the reader. */
+export interface MarkSelection {
+  pageId: string;
+  id: string;
+  /** Typing into a text box. */
+  editing: boolean;
+  /** A picture's handles crop instead of resize. */
+  cropping?: boolean;
+  /** Groups what's typed during this selection into one undo step. */
+  session: string;
+  /** A new text box: joins the page once it has something to show. */
+  pending?: Annotation;
+}
+
+/** How the next text box starts, from what was used last. */
+export interface TextStyle {
+  font: TextFont;
+  align: TextAlign;
+  color: string;
+  /** Font size in points. */
+  size: number;
+  /** Background opacity a box gets when it's given a colour. */
+  bgOpacity: number;
+}
+
+export const TEXT_BG_OPACITY = 0.75;
+const TEXT_STYLE_DEFAULTS: TextStyle = { font: 'inter', align: 'left', color: '#111827', size: 18, bgOpacity: TEXT_BG_OPACITY };
+
+const TEXT_STYLE_KEY = 'dreampdf.textStyle';
+const savedTextStyle = (): TextStyle => {
+  try {
+    return { ...TEXT_STYLE_DEFAULTS, ...JSON.parse(localStorage.getItem(TEXT_STYLE_KEY) ?? '{}') };
+  } catch {
+    return TEXT_STYLE_DEFAULTS;
+  }
+};
+
+const RULERS_KEY = 'dreampdf.rulers';
+const IMAGE_MARGIN_KEY = 'dreampdf.imageMargin';
+const savedImageMargin = () => {
+  try {
+    const v = localStorage.getItem(IMAGE_MARGIN_KEY);
+    return v === null || !Number.isFinite(Number(v)) ? DEFAULT_IMAGE_MARGIN : Number(v);
+  } catch {
+    return DEFAULT_IMAGE_MARGIN;
+  }
+};
+const savedRulers = () => {
+  try {
+    return localStorage.getItem(RULERS_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** Alignment lines shown while a mark is snapped, in visible page points. */
+export interface SnapLines {
+  pageId: string;
+  x: number[];
+  y: number[];
+}
+
+/** A box with no text and no background shows nothing, so it isn't worth keeping. */
+const showsSomething = (c: TextContent | undefined) => !!c && (c.text.trim() !== '' || (!!c.bg && c.bgOpacity > 0));
 
 /** An in-progress page drag (custom, so it can cross into other documents' tabs). */
 export interface PageDrag {
@@ -108,7 +179,25 @@ export function nextZoomStep(z: number, dir: 1 | -1): number {
 
 export const INK_COLORS = ['#e11d48', '#f97316', '#2563eb', '#16a34a', '#7c3aed', '#111827'];
 export const HIGHLIGHT_COLORS = ['#facc15', '#fb923c', '#4ade80', '#22d3ee', '#f472b6', '#a78bfa'];
-export const STROKE_WIDTH = { pen: 2, line: 2, highlighter: 14 } as const;
+/** Stroke widths in points: default, and the range of the thickness slider. */
+export const STROKE_DEFAULTS = { pen: 2, line: 2, highlighter: 14 };
+export const STROKE_RANGE = { pen: [0.5, 12], line: [0.5, 12], highlighter: [4, 40] } as const;
+export type StrokeTool = keyof typeof STROKE_DEFAULTS;
+
+const STROKES_KEY = 'dreampdf.strokeWidths';
+const savedStrokes = (): Record<StrokeTool, number> => {
+  try {
+    const v = JSON.parse(localStorage.getItem(STROKES_KEY) ?? '{}');
+    const out = { ...STROKE_DEFAULTS };
+    for (const k of Object.keys(out) as StrokeTool[]) {
+      const [lo, hi] = STROKE_RANGE[k];
+      if (typeof v[k] === 'number' && v[k] >= lo && v[k] <= hi) out[k] = v[k];
+    }
+    return out;
+  } catch {
+    return { ...STROKE_DEFAULTS };
+  }
+};
 
 const PREVIEW_KEY = 'dreampdf.previewOpen';
 const savedPreviewOpen = () => {
@@ -201,8 +290,20 @@ export interface State {
   tool: Tool;
   penColor: string;
   highlightColor: string;
+  /** Thickness of each drawing tool, in points. */
+  strokeWidths: Record<StrokeTool, number>;
   zoom: number;
   fit: Fit;
+  markSel: MarkSelection | null;
+  /** Rulers and guides are showing. */
+  rulers: boolean;
+  snap: SnapLines | null;
+  /** Page of the mark being dragged: it shows past the page's edge meanwhile. */
+  markDrag: string | null;
+  imageMargin: number;
+  /** A newer version that's ready to install. */
+  update: { version: string; notes?: string } | null;
+  textStyle: TextStyle;
 
   /** Last page-number settings used (the dialog's starting point). */
   pageNumbers: PageNumberOptions;
@@ -249,9 +350,19 @@ export interface State {
   insert(pages: PageRef[], at: number): void;
   /** Insert into any document (appends when `at` is null). */
   insertInto(docId: string, pages: PageRef[], at: number | null): void;
-  setAnnotations(pageId: string, update: (current: Annotation[]) => Annotation[]): void;
-  /** Replace a page's text boxes and pictures (page editor), as one undo step. */
-  setOverlays(pageId: string, overlays: Overlay[]): void;
+  /** Changes with the same `merge` key in a row are one undo step (a drag, typing). */
+  setAnnotations(pageId: string, update: (current: Annotation[]) => Annotation[], merge?: string): void;
+  /** Select a mark in the reader, or nothing. Leaving a text box that shows nothing removes it. */
+  selectMark(sel: MarkSelection | null): void;
+  /** Change the selected mark. */
+  updateMark(update: (mark: Annotation) => Annotation, merge?: string): void;
+  /** Move the selected mark to another page, at new coordinates. */
+  moveMark(toPageId: string, points: number[], merge: string): void;
+  setRulers(on: boolean): void;
+  setGuides(pageId: string, update: (g: Guides) => Guides): void;
+  setImageMargin(margin: number): void;
+  deleteMark(): void;
+  setTextStyle(patch: Partial<TextStyle>): void;
   /**
    * Swap pages of the active document for reworked ones (crop, straighten, enhance), as one
    * undo step. `derived` are the new sources, each mapped to the source it was made from
@@ -273,6 +384,7 @@ export interface State {
 
   setTool(tool: Tool): void;
   setInkColor(color: string): void;
+  setStrokeWidth(tool: StrokeTool, width: number): void;
   setZoom(zoom: number): void;
   setFit(fit: Fit): void;
 
@@ -305,13 +417,14 @@ export const useStore = create<State>()((set, get) => {
   const updateDoc = (id: string, fn: (d: Doc) => Doc) => set({ docs: get().docs.map((d) => (d.id === id ? fn(d) : d)) });
 
   /** Apply a page change to a document (default: active) and record history. */
-  const commit = (next: PageRef[], docId = get().activeId) => {
+  const commit = (next: PageRef[], docId = get().activeId, merge?: string) => {
     const doc = get().docs.find((d) => d.id === docId);
     if (!doc || next === doc.pages) return;
     updateDoc(doc.id, (d) => ({
       ...d,
       pages: next,
-      past: [...d.past, d.pages].slice(-HISTORY_LIMIT),
+      past: merge && d.mergeKey === merge ? d.past : [...d.past, d.pages].slice(-HISTORY_LIMIT),
+      mergeKey: merge,
       future: [],
       dirty: true,
       readIndex: Math.min(d.readIndex, Math.max(0, next.length - 1)),
@@ -342,11 +455,19 @@ export const useStore = create<State>()((set, get) => {
     fileDragging: false,
     fileDropAt: null,
 
-    tool: 'hand',
+    tool: 'pointer',
     penColor: INK_COLORS[0]!,
     highlightColor: HIGHLIGHT_COLORS[0]!,
+    strokeWidths: savedStrokes(),
     zoom: 1,
     fit: 'page',
+    markSel: null,
+    rulers: savedRulers(),
+    snap: null,
+    markDrag: null,
+    imageMargin: savedImageMargin(),
+    update: null,
+    textStyle: savedTextStyle(),
 
     pageNumbers: DEFAULT_PAGE_NUMBERS,
     imageFit: 'a4',
@@ -408,6 +529,7 @@ export const useStore = create<State>()((set, get) => {
     },
 
     closeDoc(id) {
+      get().selectMark(null);
       const { docs, activeId } = get();
       const i = docs.findIndex((d) => d.id === id);
       if (i === -1) return;
@@ -430,12 +552,14 @@ export const useStore = create<State>()((set, get) => {
 
     activate(id) {
       if (get().activeId === id) return;
+      get().selectMark(null);
       set({ activeId: id, selected: new Set(), anchor: null });
     },
 
     setView(view, readIndex) {
       const doc = active();
       if (!doc || (doc.view === view && readIndex === undefined)) return;
+      get().selectMark(null);
       const i = Math.min(readIndex ?? doc.readIndex, Math.max(0, doc.pages.length - 1));
       const page = doc.pages[i];
       // Remember where the zoom transition starts/ends (the page's card in the grid).
@@ -472,14 +596,95 @@ export const useStore = create<State>()((set, get) => {
       if (doc) commit(insertPages(doc.pages, pages, at ?? doc.pages.length), docId);
     },
 
-    setAnnotations(pageId, update) {
+    setAnnotations(pageId, update, merge) {
       commit(
         (active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, annotations: update(p.annotations ?? []) } : p)),
+        get().activeId,
+        merge,
       );
     },
 
-    setOverlays(pageId, overlays) {
-      commit((active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, overlays: overlays.length ? overlays : undefined } : p)));
+    selectMark(sel) {
+      const prev = get().markSel;
+      set({ markSel: sel });
+      if (!prev || prev.pending || prev.id === sel?.id) return;
+      const mark = active()?.pages.find((p) => p.id === prev.pageId)?.annotations?.find((a) => a.id === prev.id);
+      if (mark?.kind === 'text' && !showsSomething(mark.text)) {
+        get().setAnnotations(prev.pageId, (list) => list.filter((a) => a.id !== prev.id), `type:${prev.session}`);
+      }
+    },
+
+    updateMark(update, merge) {
+      const sel = get().markSel;
+      if (!sel) return;
+      const key = merge ?? `type:${sel.session}`;
+      if (sel.pending) {
+        const mark = update(sel.pending);
+        if (showsSomething(mark.text)) {
+          set({ markSel: { ...sel, pending: undefined } });
+          get().setAnnotations(sel.pageId, (list) => [...list, mark], key);
+        } else set({ markSel: { ...sel, pending: mark } });
+        return;
+      }
+      get().setAnnotations(sel.pageId, (list) => list.map((a) => (a.id === sel.id ? update(a) : a)), key);
+    },
+
+    moveMark(toPageId, points, merge) {
+      const sel = get().markSel;
+      const pages = active()?.pages ?? [];
+      const mark = pages.find((p) => p.id === sel?.pageId)?.annotations?.find((a) => a.id === sel?.id);
+      if (!sel || !mark) return;
+      commit(
+        pages.map((p) => {
+          if (p.id === sel.pageId) return { ...p, annotations: (p.annotations ?? []).filter((a) => a.id !== sel.id) };
+          if (p.id === toPageId) return { ...p, annotations: [...(p.annotations ?? []), { ...mark, points }] };
+          return p;
+        }),
+        get().activeId,
+        merge,
+      );
+      set({ markSel: { ...sel, pageId: toPageId } });
+    },
+
+    setRulers(rulers) {
+      set({ rulers });
+      try {
+        localStorage.setItem(RULERS_KEY, rulers ? '1' : '0');
+      } catch {
+        /* storage unavailable */
+      }
+    },
+
+    setGuides(pageId, update) {
+      const id = get().activeId;
+      if (!id) return;
+      updateDoc(id, (d) => ({ ...d, guides: { ...d.guides, [pageId]: update(d.guides?.[pageId] ?? { x: [], y: [] }) } }));
+    },
+
+    setImageMargin(imageMargin) {
+      set({ imageMargin });
+      try {
+        localStorage.setItem(IMAGE_MARGIN_KEY, String(imageMargin));
+      } catch {
+        /* storage unavailable */
+      }
+    },
+
+    deleteMark() {
+      const sel = get().markSel;
+      if (!sel) return;
+      set({ markSel: null });
+      if (!sel.pending) get().setAnnotations(sel.pageId, (list) => list.filter((a) => a.id !== sel.id));
+    },
+
+    setTextStyle(patch) {
+      const textStyle = { ...get().textStyle, ...patch };
+      set({ textStyle });
+      try {
+        localStorage.setItem(TEXT_STYLE_KEY, JSON.stringify(textStyle));
+      } catch {
+        /* storage unavailable */
+      }
     },
 
     replacePages(replacements, derived) {
@@ -497,7 +702,8 @@ export const useStore = create<State>()((set, get) => {
       const doc = active();
       const prev = doc?.past.at(-1);
       if (!doc || !prev) return;
-      updateDoc(doc.id, (d) => ({ ...d, pages: prev, past: d.past.slice(0, -1), future: [d.pages, ...d.future], dirty: true }));
+      set({ markSel: null });
+      updateDoc(doc.id, (d) => ({ ...d, pages: prev, past: d.past.slice(0, -1), future: [d.pages, ...d.future], dirty: true, mergeKey: undefined }));
       pruneSelection();
     },
 
@@ -505,7 +711,8 @@ export const useStore = create<State>()((set, get) => {
       const doc = active();
       const next = doc?.future[0];
       if (!doc || !next) return;
-      updateDoc(doc.id, (d) => ({ ...d, pages: next, future: d.future.slice(1), past: [...d.past, d.pages], dirty: true }));
+      set({ markSel: null });
+      updateDoc(doc.id, (d) => ({ ...d, pages: next, future: d.future.slice(1), past: [...d.past, d.pages], dirty: true, mergeKey: undefined }));
       pruneSelection();
     },
 
@@ -539,10 +746,24 @@ export const useStore = create<State>()((set, get) => {
       if (s.fileDragging !== fileDragging || s.fileDropAt !== fileDropAt) set({ fileDragging, fileDropAt });
     },
 
-    setTool: (tool) => set({ tool }),
+    setTool(tool) {
+      const sel = get().markSel;
+      // The pointer keeps what's selected; anything else starts afresh.
+      if (sel) get().selectMark(tool === 'pointer' && !sel.pending ? { ...sel, editing: false } : null);
+      set({ tool });
+    },
     setInkColor(color) {
       if (get().tool === 'highlighter') set({ highlightColor: color });
       else set({ penColor: color });
+    },
+    setStrokeWidth(tool, width) {
+      const strokeWidths = { ...get().strokeWidths, [tool]: width };
+      set({ strokeWidths });
+      try {
+        localStorage.setItem(STROKES_KEY, JSON.stringify(strokeWidths));
+      } catch {
+        /* storage unavailable */
+      }
     },
     setZoom: (zoom) => set({ zoom: clampZoom(zoom), fit: null }),
     setFit: (fit) => set({ fit }),

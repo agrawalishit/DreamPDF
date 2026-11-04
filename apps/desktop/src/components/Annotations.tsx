@@ -1,15 +1,18 @@
-import { useEffect, useState, type ReactNode, type SVGProps } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode, type SVGProps } from 'react';
 import {
   HIGHLIGHTER_OPACITY,
-  TEXT_ASCENT,
-  TEXT_LINE_HEIGHT,
+  TEXT_CSS_FEATURES,
+  boxFrame,
+  type BoxFrame,
+  layoutTextBox,
   pageNumberPosition,
   pageNumberText,
   type Annotation,
-  type Overlay,
   type PageNumberOptions,
   type Source,
 } from '@dreampdf/engine';
+import { imageMask, imageUrl } from '../lib/markImage';
+import { fontFamilyOf, useTextFontsReady } from '../lib/textFonts';
 import { DEFAULT_PAGE, viewport, type PageInfo } from '../lib/geometry';
 import { getPageInfo } from '../lib/thumbnails';
 
@@ -56,6 +59,102 @@ export function MarkPath({ a, ...rest }: { a: Pick<Annotation, 'kind' | 'color' 
   );
 }
 
+/** A box's outline along the inside of its edge, in the box's own axes, as export draws it. */
+function Outline({ a, f, radius = 0, opacity }: { a: Annotation; f: BoxFrame; radius?: number; opacity?: number }) {
+  const o = a.outline;
+  if (!o || o.width <= 0) return null;
+  const inset = Math.min(o.width, f.width, f.height) / 2;
+  return (
+    <rect
+      x={inset}
+      y={inset}
+      width={f.width - 2 * inset}
+      height={f.height - 2 * inset}
+      rx={Math.max(0, radius - inset)}
+      fill="none"
+      stroke={o.color}
+      strokeWidth={o.width}
+      strokeOpacity={opacity}
+    />
+  );
+}
+
+/**
+ * A text box, drawn in PDF space along the box's own axes. The lines and their size come
+ * from the same layout the export uses, so the screen matches the saved PDF.
+ */
+export function TextMark({ a, hideText }: { a: Annotation; hideText?: boolean }) {
+  const ready = useTextFontsReady();
+  const c = a.text!;
+  const f = boxFrame(a.points);
+  const layout = useMemo(
+    () => (ready && !hideText ? layoutTextBox(c, f.width, f.height) : null),
+    [ready, hideText, c.text, c.font, c.align, c.size, f.width, f.height], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  return (
+    <g transform={`matrix(${f.ux} ${f.uy} ${f.vx} ${f.vy} ${f.x} ${f.y})`}>
+      {c.bg && c.bgOpacity > 0 && <rect width={f.width} height={f.height} fill={c.bg} fillOpacity={c.bgOpacity} />}
+      <Outline a={a} f={f} />
+      {layout?.lines.map((line, i) => (
+        <text
+          key={i}
+          y={line.y}
+          fontSize={layout.size}
+          fill={a.color}
+          style={{ whiteSpace: 'pre', textRendering: 'geometricPrecision', fontKerning: 'none', fontFeatureSettings: TEXT_CSS_FEATURES }}
+        >
+          {line.runs.map((r, k) => (
+            <tspan key={k} x={r.x} fontFamily={fontFamilyOf(r.font)}>
+              {r.text}
+            </tspan>
+          ))}
+        </text>
+      ))}
+    </g>
+  );
+}
+
+/** A picture mark. Its soft mask has the same geometry as the one baked in at export. */
+export function ImageMark({ a }: { a: Annotation }) {
+  const id = useId();
+  const img = a.image!;
+  const f = boxFrame(a.points);
+  const mask = imageMask(f.width, f.height, img);
+  const { left, top, right, bottom } = img.crop;
+  return (
+    <g transform={`matrix(${f.ux} ${f.uy} ${f.vx} ${f.vy} ${f.x} ${f.y})`}>
+      {mask && (
+        <defs>
+          <filter id={`${id}b`} filterUnits="userSpaceOnUse" x={0} y={0} width={f.width} height={f.height}>
+            <feGaussianBlur stdDeviation={mask.blur} />
+          </filter>
+          <mask id={`${id}m`} maskUnits="userSpaceOnUse" x={0} y={0} width={f.width} height={f.height}>
+            <rect x={mask.inset} y={mask.inset} width={f.width - 2 * mask.inset} height={f.height - 2 * mask.inset} rx={mask.radius} fill="#fff" filter={mask.blur ? `url(#${id}b)` : undefined} />
+          </mask>
+        </defs>
+      )}
+      <g mask={mask ? `url(#${id}m)` : undefined} opacity={img.opacity}>
+        <svg
+          width={f.width}
+          height={f.height}
+          viewBox={`${left * img.width} ${top * img.height} ${(1 - left - right) * img.width} ${(1 - top - bottom) * img.height}`}
+          preserveAspectRatio="none"
+        >
+          <image href={imageUrl(img)} width={img.width} height={img.height} preserveAspectRatio="none" />
+        </svg>
+      </g>
+      <Outline a={a} f={f} radius={img.radius * Math.min(f.width, f.height)} opacity={img.opacity} />
+    </g>
+  );
+}
+
+/** Any mark, in PDF space. */
+export function Mark({ a, hideText }: { a: Annotation; hideText?: boolean }) {
+  if (a.kind === 'text') return <TextMark a={a} hideText={hideText} />;
+  if (a.kind === 'image') return <ImageMark a={a} />;
+  return <MarkPath a={a} />;
+}
+
 /**
  * SVG covering a page, with a group transformed from PDF user space to the
  * page's viewport. Children are drawn in PDF coordinates.
@@ -80,55 +179,7 @@ export function PageSvg({
   );
 }
 
-export const CSS_FONTS = { sans: 'Helvetica, Arial, sans-serif', serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
-
-/** Object URLs for overlay pictures (one per picture, however often it's drawn). */
-const pictureUrls = new WeakMap<Uint8Array, string>();
-export function pictureUrl(image: { bytes: Uint8Array; mime: string }): string {
-  let url = pictureUrls.get(image.bytes);
-  if (!url) {
-    url = URL.createObjectURL(new Blob([image.bytes as BlobPart], { type: image.mime }));
-    pictureUrls.set(image.bytes, url);
-  }
-  return url;
-}
-
-/**
- * Text boxes and pictures placed on a page, drawn inside a `PageSvg` group (PDF user space,
- * y up). Mirrors `drawOverlays` in the engine: the box is anchored at its bottom-left corner
- * and turned `angle` degrees counter-clockwise; content is drawn upright inside it.
- */
-export function OverlayShapes({ overlays }: { overlays: readonly Overlay[] }) {
-  return (
-    <>
-      {overlays.map((o) => (
-        <g key={o.id} transform={`translate(${o.x} ${o.y}) rotate(${o.angle}) scale(1 -1)`} opacity={o.opacity ?? 1}>
-          {o.kind === 'image' && o.image ? (
-            <image href={pictureUrl(o.image)} x={0} y={-o.h} width={o.w} height={o.h} preserveAspectRatio="none" />
-          ) : (
-            (o.text ?? '').split('\n').map((line, i) => {
-              const size = o.size ?? 14;
-              return (
-                <text
-                  key={i}
-                  x={0}
-                  y={-(o.h - size * TEXT_ASCENT - i * size * TEXT_LINE_HEIGHT)}
-                  fontSize={size}
-                  fontFamily={CSS_FONTS[o.font ?? 'sans']}
-                  fontWeight={o.bold ? 700 : 400}
-                  fill={o.color ?? '#000'}
-                  style={{ whiteSpace: 'pre' }}
-                >
-                  {line}
-                </text>
-              );
-            })
-          )}
-        </g>
-      ))}
-    </>
-  );
-}
+const CSS_FONTS = { sans: 'Helvetica, Arial, sans-serif', serif: "'Times New Roman', Times, serif", mono: "'Courier New', Courier, monospace" };
 
 /**
  * The page number exactly where export will stamp it, drawn over a page whose visible

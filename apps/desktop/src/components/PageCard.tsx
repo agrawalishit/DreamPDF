@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent }
 import type { PageNumberOptions, PageRef, Source } from '@dreampdf/engine';
 import { totalRotation, viewport } from '../lib/geometry';
 import { getThumbnail, renderWidthFor } from '../lib/thumbnails';
-import { MarkPath, NumberOverlay, OverlayShapes, PageSvg, usePageInfo } from './Annotations';
+import { Mark, NumberOverlay, PageSvg, usePageInfo } from './Annotations';
 import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
 import { cx } from './ui';
 
@@ -65,8 +65,7 @@ export function Thumb({
   const { ref, url, failed } = useThumbnail(source, page.pageIndex, size);
   const marks = page.annotations ?? [];
   // Only look up page geometry when there is something to draw over the page.
-  const objects = page.overlays ?? [];
-  const info = usePageInfo(marks.length || objects.length || numbers ? source : undefined, page.pageIndex);
+  const info = usePageInfo(marks.length || numbers ? source : undefined, page.pageIndex);
   // Visible (rotated) page box, sized like the rotated thumbnail image.
   let numberBox: { w: number; h: number; vw: number; vh: number } | null = null;
   if (numbers && info && url) {
@@ -88,12 +87,11 @@ export function Thumb({
           style={{ transform: `rotate(${page.rotation}deg)` }}
         >
           <img src={url} alt="" draggable={false} className="block" style={{ maxWidth: size - 12, maxHeight: height - 12 }} />
-          {info && (marks.length > 0 || objects.length > 0) && (
+          {info && marks.length > 0 && (
             // The image is rendered at the page's own rotation; the wrapper adds the extra one.
             <PageSvg info={info} rotation={info.rotate}>
-              <OverlayShapes overlays={objects} />
               {marks.map((a) => (
-                <MarkPath key={a.id} a={a} />
+                <Mark key={a.id} a={a} />
               ))}
             </PageSvg>
           )}

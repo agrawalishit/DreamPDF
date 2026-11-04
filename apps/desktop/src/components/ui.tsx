@@ -79,6 +79,51 @@ export function useDismiss(open: boolean, onClose: () => void) {
   return ref;
 }
 
+const CM = 72 / 2.54;
+const MARGIN_PRESETS = [
+  { label: 'Small', cm: 0.4 },
+  { label: 'Medium', cm: 0.85 },
+  { label: 'Large', cm: 1.7 },
+];
+const MARGIN_MAX_CM = 2.5;
+
+/** The margin around an image fitted to a page: presets plus a slider. Value in points. */
+export function MarginPicker({ value, disabled, onChange }: { value: number; disabled?: boolean; onChange: (points: number) => void }) {
+  const cm = value / CM;
+  return (
+    <div className={cx('flex flex-wrap items-center gap-2', disabled && 'pointer-events-none opacity-50')}>
+      <span className="text-xs font-medium text-ink-muted">Margin</span>
+      {MARGIN_PRESETS.map((p) => (
+        <button
+          key={p.label}
+          type="button"
+          disabled={disabled}
+          aria-pressed={Math.abs(cm - p.cm) < 0.03}
+          onClick={() => onChange(p.cm * CM)}
+          className={cx(
+            'h-7 rounded-md border px-2 text-xs',
+            Math.abs(cm - p.cm) < 0.03 ? 'border-accent-500 bg-accent-500/14 text-ink' : 'border-line text-ink-muted hover:bg-hover',
+          )}
+        >
+          {p.label}
+        </button>
+      ))}
+      <input
+        type="range"
+        min={0}
+        max={MARGIN_MAX_CM}
+        step={0.05}
+        value={cm}
+        disabled={disabled}
+        aria-label="Margin"
+        onChange={(e) => onChange(Number(e.target.value) * CM)}
+        className="min-w-24 flex-1 accent-accent-600"
+      />
+      <span className="w-12 text-right text-xs text-ink tabular-nums">{cm.toFixed(2)} cm</span>
+    </div>
+  );
+}
+
 export interface MenuItem {
   label: string;
   icon?: ReactNode;

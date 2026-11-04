@@ -38,6 +38,24 @@ export const RotateLeftIcon = (p: P) => (
     <path d="M3 3v5h5" />
   </svg>
 );
+export const RulerIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M21.3 8.7 8.7 21.3a1 1 0 0 1-1.4 0l-4.6-4.6a1 1 0 0 1 0-1.4L15.3 2.7a1 1 0 0 1 1.4 0l4.6 4.6a1 1 0 0 1 0 1.4Z" />
+    <path d="m7.5 10.5 2 2M10.5 7.5l2 2M13.5 4.5l2 2M4.5 13.5l2 2" />
+  </svg>
+);
+export const OutlineIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="4" y="4" width="16" height="16" rx="2" strokeDasharray="4 2.5" />
+  </svg>
+);
+export const PositionIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 4v16h16" />
+    <path d="M4 9h2M4 14h2M9 20v-2M14 20v-2" />
+    <rect x="10" y="4" width="10" height="10" rx="1" />
+  </svg>
+);
 export const RotateRightIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
@@ -170,6 +188,32 @@ export const LineIcon = (p: P) => (
     <path d="M5 19 19 5" />
     <circle cx="5" cy="19" r="1.5" fill="currentColor" />
     <circle cx="19" cy="5" r="1.5" fill="currentColor" />
+  </svg>
+);
+export const PointerIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M5 3.5 19 12l-6.2 1.5L10 19.5z" />
+  </svg>
+);
+export const TextBoxIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="16" rx="1.5" strokeDasharray="3 2.6" />
+    <path d="M8 9V8h8v1M12 8v8M10.5 16h3" />
+  </svg>
+);
+export const AlignLeftIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M4 10.5h10M4 15h16M4 19.5h10" />
+  </svg>
+);
+export const AlignCenterIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M7 10.5h10M4 15h16M7 19.5h10" />
+  </svg>
+);
+export const AlignRightIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M4 6h16M10 10.5h10M4 15h16M10 19.5h10" />
   </svg>
 );
 export const EraserIcon = (p: P) => (
@@ -394,21 +438,15 @@ export const WandIcon = (p: P) => (
     <path d="m13 6 5 5" />
   </svg>
 );
-export const TypeIcon = (p: P) => (
-  <svg {...base(p)}>
-    <path d="M4 7V5h16v2M12 5v14M9 19h6" />
-  </svg>
-);
-export const PassportIcon = (p: P) => (
-  <svg {...base(p)}>
-    <rect x="5" y="3" width="14" height="18" rx="2" />
-    <circle cx="12" cy="10" r="3" />
-    <path d="M8 17c.8-1.8 2.2-2.6 4-2.6s3.2.8 4 2.6" />
-  </svg>
-);
 export const FilePlusIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z" />
     <path d="M14 3v6h6M12 12v6M9 15h6" />
+  </svg>
+);
+export const PowerIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 3v9" />
+    <path d="M6.3 6.8a8 8 0 1 0 11.4 0" />
   </svg>
 );

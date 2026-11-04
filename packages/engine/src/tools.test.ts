@@ -9,11 +9,12 @@ import {
   decryptPdf,
   encryptPdf,
   imagePagesPdf,
+  imageToPdf,
+  imagePlacement,
+  refitImagePdf,
   isEncryptedPdf,
   readPermissions,
   blankPdf,
-  exportPdf,
-  photoSheetPdf,
   transformPdfPages,
   type RawImage,
 } from './index';
@@ -23,6 +24,12 @@ const JPEG = Uint8Array.from(
   atob(
     '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=',
   ),
+  (c) => c.charCodeAt(0),
+);
+
+// 1x1 PNG
+const PNG_1X1 = Uint8Array.from(
+  atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),
   (c) => c.charCodeAt(0),
 );
 
@@ -161,41 +168,24 @@ describe('compressPdf', () => {
   });
 });
 
-describe('page editor objects and new pages', () => {
-  it('draws text and pictures placed on a page', async () => {
-    const src = await textPdf('Base');
-    const pdf = await PDFDocument.load(src);
-    const source = { id: 's', kind: 'pdf' as const, name: 's.pdf', bytes: src, pageCount: pdf.getPageCount() };
-    const out = await exportPdf(new Map([['s', source]]), [
-      {
-        id: 'p',
-        sourceId: 's',
-        pageIndex: 0,
-        rotation: 0,
-        overlays: [
-          { id: 't', kind: 'text', x: 20, y: 40, w: 100, h: 34, angle: 0, text: 'Hello\nWorld', size: 14 },
-          { id: 'i', kind: 'image', x: 10, y: 200, w: 50, h: 60, angle: 0, opacity: 0.5, image: { bytes: JPEG, mime: 'image/jpeg' } },
-        ],
-      },
-    ]);
-    const page = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
-    const items = (await page.getTextContent()).items.filter((i) => 'str' in i && i.str.trim()) as { str: string; transform: number[] }[];
-    const baseline = (s: string) => items.find((i) => i.str === s)!.transform[5]!;
-    // First baseline 0.8 x size below the box top (y + h), the next one 1.2 x size lower.
-    expect(baseline('Hello')).toBeCloseTo(40 + 34 - 14 * 0.8, 0);
-    expect(baseline('Hello') - baseline('World')).toBeCloseTo(14 * 1.2, 1);
-    const ops = await page.getOperatorList();
+describe('new pages', () => {
+  it('refits an image page without rebuilding it', async () => {
+    const a4 = await imageToPdf(PNG_1X1, 'image/png', 'a4');
+    const original = (await refitImagePdf(a4, 'original'))!;
+    const direct = await imageToPdf(PNG_1X1, 'image/png', 'original');
+    const size = async (b: Uint8Array) => {
+      const d = await PDFDocument.load(b);
+      return [d.getPage(0).getWidth(), d.getPage(0).getHeight()];
+    };
+    expect(await size(original)).toEqual(await size(direct));
+    expect(await size((await refitImagePdf(original, 'a4'))!)).toEqual(await size(a4));
+    const ops = await (await (await pdfjs.getDocument({ data: original.slice() }).promise).getPage(1)).getOperatorList();
     expect(ops.fnArray).toContain(pdfjs.OPS.paintImageXObject);
-  });
-
-  it('refuses text the built-in fonts cannot show', async () => {
-    const src = await textPdf('x');
-    const source = { id: 's', kind: 'pdf' as const, name: 's.pdf', bytes: src, pageCount: 1 };
-    await expect(
-      exportPdf(new Map([['s', source]]), [
-        { id: 'p', sourceId: 's', pageIndex: 0, rotation: 0, overlays: [{ id: 't', kind: 'text', x: 0, y: 0, w: 10, h: 10, angle: 0, text: 'नमस्ते', size: 12 }] },
-      ]),
-    ).rejects.toThrow(/built-in fonts/);
+    expect(await refitImagePdf(await textPdf('not an image'), 'a4')).toBeNull();
+    const wide = imagePlacement(2000, 1000, 'a4', 72);
+    expect(wide.w).toBeCloseTo(wide.pw - 144);
+    expect(wide.x).toBeCloseTo(72);
+    expect(imagePlacement(100, 100, 'a4', 0).w).toBeCloseTo(595.28);
   });
 
   it('redraws a page through a matrix, keeping its text', async () => {
@@ -207,18 +197,11 @@ describe('page editor objects and new pages', () => {
     expect(await firstPageText(out)).toBe('Turned');
   });
 
-  it('makes blank pages and photo sheets', async () => {
+  it('makes blank pages', async () => {
     const blank = await PDFDocument.load(await blankPdf(100, 150, 2));
     expect(blank.getPages().map((p) => [p.getWidth(), p.getHeight()])).toEqual([
       [100, 150],
       [100, 150],
     ]);
-    const sheet = await photoSheetPdf(
-      [{ width: 595, height: 842, items: [0, 1, 2].map((k) => ({ image: { bytes: JPEG, mime: 'image/jpeg' as const }, x: 20 + k * 110, y: 20, w: 99, h: 128 })) }],
-      0.5,
-    );
-    const page = await (await pdfjs.getDocument({ data: sheet.slice() }).promise).getPage(1);
-    const ops = await page.getOperatorList();
-    expect(ops.fnArray.filter((f) => f === pdfjs.OPS.paintImageXObject)).toHaveLength(3);
   });
 });

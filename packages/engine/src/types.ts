@@ -14,56 +14,78 @@ export interface Source {
   mime?: 'image/jpeg' | 'image/png';
 }
 
-export type AnnotationKind = 'pen' | 'highlighter' | 'line';
+export type AnnotationKind = 'pen' | 'highlighter' | 'line' | 'text' | 'image';
+
+export type TextFont = 'inter' | 'condensed' | 'serif' | 'hand' | 'mono';
+export type TextAlign = 'left' | 'center' | 'right';
+
+/** What a text box says and how it looks. */
+export interface TextContent {
+  text: string;
+  font: TextFont;
+  align: TextAlign;
+  /** The chosen font size in points. Text only goes smaller once it has filled the box. */
+  size: number;
+  /** Background colour, or null for none. */
+  bg: string | null;
+  /** 0-1. */
+  bgOpacity: number;
+}
+
+/** A picture placed over a page. The bytes are shared, so undo snapshots stay cheap. */
+export interface MarkImage {
+  bytes: Uint8Array;
+  mime: 'image/png' | 'image/jpeg';
+  /** Size of the whole image in pixels. */
+  width: number;
+  height: number;
+  /** Share of the image cut off each side, 0-1. */
+  crop: { left: number; top: number; right: number; bottom: number };
+  /** Corner radius as a share of the box's shorter side, 0-0.5. */
+  radius: number;
+  /** Soft edge width as a share of the box's shorter side, 0-0.25. */
+  feather: number;
+  /** 0-1; also applies to the outline. */
+  opacity: number;
+  /**
+   * The picture with crop, corners and feather applied (PNG), filled in just before export:
+   * those effects need pixels, and the engine doesn't touch pixels. Without it `bytes` is used.
+   */
+  baked?: Uint8Array;
+}
+
+/** A border along the inside edge of a text box or picture. */
+export interface MarkOutline {
+  /** CSS hex colour. */
+  color: string;
+  /** In points. */
+  width: number;
+}
 
 /**
- * A freehand/line mark drawn on a page. Coordinates are in the source page's PDF
- * user space (points, y up, before any /Rotate), so marks rotate with the page
- * and can be drawn straight onto the copied page at export.
+ * A mark on a page. Coordinates are in the source page's PDF user space (points, y up,
+ * before any /Rotate), so marks rotate with the page and can be drawn straight onto the
+ * copied page at export.
+ *
+ * Text boxes and pictures store three corners (top-left, top-right, bottom-left), so any
+ * page transform that maps points also maps the box, whatever its angle.
  */
 export interface Annotation {
   id: string;
   kind: AnnotationKind;
-  /** CSS hex colour, e.g. "#e11d48". */
+  /** CSS hex colour, e.g. "#e11d48" (the text colour for text boxes). */
   color: string;
-  /** Stroke width in points. */
+  /** Stroke width in points (0 for text boxes). */
   width: number;
   /** Flat [x0, y0, x1, y1, ...] in PDF user space. */
   points: number[];
+  /** Only on `kind: 'text'`. */
+  text?: TextContent;
+  /** Only on `kind: 'image'`. */
+  image?: MarkImage;
+  /** Text boxes and pictures. */
+  outline?: MarkOutline;
 }
-
-/**
- * A text box or picture placed on a page (page editor). Like marks, it lives in the source
- * page's PDF user space, so it turns with the page. The box is anchored at its own
- * bottom-left corner (`x`, `y`), is `w` x `h` points along its own axes, and those axes are
- * turned `angle` degrees counter-clockwise (the angle that makes it upright on screen).
- */
-export interface Overlay {
-  id: string;
-  kind: 'text' | 'image';
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  angle: number;
-  /** 0..1, default 1. */
-  opacity?: number;
-  /** Text: lines separated by "
-", left-aligned, first line at the top of the box. */
-  text?: string;
-  /** Text size in points. */
-  size?: number;
-  font?: NumberFont;
-  bold?: boolean;
-  /** CSS hex colour. */
-  color?: string;
-  /** Picture bytes (shared, never mutated). */
-  image?: { bytes: Uint8Array; mime: 'image/png' | 'image/jpeg' };
-}
-
-/** Text line height and first-line ascent, as fractions of the text size (editor and export agree). */
-export const TEXT_LINE_HEIGHT = 1.2;
-export const TEXT_ASCENT = 0.8;
 
 /** One page in the workspace/output order. Pure data, cheap to snapshot for undo. */
 export interface PageRef {
@@ -73,13 +95,15 @@ export interface PageRef {
   /** Extra rotation applied on top of the source page's own rotation. */
   rotation: Rotation;
   annotations?: Annotation[];
-  overlays?: Overlay[];
 }
 
 /** Highlighter marks are drawn translucent with multiply blending so text stays readable. */
 export const HIGHLIGHTER_OPACITY = 0.4;
 
 export type ImageFit = 'a4' | 'original';
+
+/** Margin around an image fitted to a page, in points. */
+export const DEFAULT_IMAGE_MARGIN = 24;
 
 export type NumberPosition =
   | 'bottom-center'
@@ -118,6 +142,8 @@ export interface PageNumberOptions {
 
 export interface ExportOptions {
   imageFit?: ImageFit;
+  /** Margin in points for `imageFit: 'a4'`. */
+  imageMargin?: number;
   pageNumbers?: PageNumberOptions;
 }
 

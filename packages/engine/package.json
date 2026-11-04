@@ -10,9 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@cantoo/fontkit": "^2.0.12",
     "@cantoo/pdf-lib": "^2.11.1"
   },
   "devDependencies": {
+    "@types/node": "^26.6.6",
     "pdfjs-dist": "^6.4.299",
     "typescript": "^7.0.2",
     "vitest": "^5.0.4"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
+import { wheelZoomFactor } from '../lib/wheelZoom';
 import { keyHint } from '../lib/shortcuts';
 import { createPortal } from 'react-dom';
 import type { PageRef } from '@dreampdf/engine';
@@ -7,7 +8,7 @@ import { readBrowserFiles } from '../lib/fileAccess';
 import { gridPlaces } from '../lib/viewTransition';
 import { getActiveDoc, useActiveDoc, useStore } from '../store';
 import { addBlankPage } from '../pageTools';
-import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, TypeIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
+import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
 import { PageCard, Thumb } from './PageCard';
 import { beginPageDrag, consumeDragClick, insertionIndexAt } from './pageDrag';
 import { MenuList, useDismiss } from './ui';
@@ -60,7 +61,7 @@ function useReflowAnimation(grid: React.RefObject<HTMLDivElement | null>, pages:
 }
 
 /**
- * Ctrl + mouse wheel resizes the thumbnails, keeping the page under the pointer
+ * Ctrl + mouse wheel (or a touchpad pinch) resizes the thumbnails, keeping the page under the pointer
  * under the pointer (same feel as zooming in the reader).
  */
 function useCtrlWheelThumbZoom(scrollerRef: React.RefObject<HTMLDivElement | null>) {
@@ -78,7 +79,7 @@ function useCtrlWheelThumbZoom(scrollerRef: React.RefObject<HTMLDivElement | nul
         anchor.current = { id: card.dataset.pageId!, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, x: e.clientX, y: e.clientY };
       } else anchor.current = null;
       const s = useStore.getState();
-      s.setThumbSize(s.thumbSize * Math.exp(-e.deltaY * 0.0015));
+      s.setThumbSize(s.thumbSize * wheelZoomFactor(e));
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -354,7 +355,6 @@ export function PageGrid() {
                 { label: 'Insert pages from open files…', icon: <FilesIcon width={15} />, onSelect: () => store().setDialog('insert') },
                 { label: 'Add blank page after', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
                 'sep',
-                { label: 'Edit page (text, pictures)…', icon: <TypeIcon width={15} />, onSelect: () => store().setDialog('editPage') },
                 { label: 'Crop & straighten…', icon: <CropIcon width={15} />, onSelect: () => store().setDialog('crop') },
                 { label: 'Enhance for print…', icon: <SparklesIcon width={15} />, onSelect: () => store().setDialog('enhance') },
                 { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={15} />, onSelect: () => store().setDialog('toImages') },

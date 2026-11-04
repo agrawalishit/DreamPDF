@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startUpdateChecks } from './lib/updates';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { exportSelected, insertFiles, mergeFiles, openFiles, pickAndOpen, printActive, save, saveCopy } from './actions';
-import { confirmAction } from './lib/confirm';
+import { exportSelected, insertFiles, mergeFiles, openFiles, pickAndOpen, printActive, quitApp, save, saveCopy } from './actions';
+import { pasteClipboard } from './lib/paste';
 import { playViewEnter } from './lib/viewTransition';
 import { comboOf, matches } from './lib/shortcuts';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
@@ -19,8 +20,6 @@ import { MergeDialog } from './components/MergeDialog';
 import { DragGhost, PageGrid } from './components/PageGrid';
 import { PageNumbersDialog } from './components/PageNumbersDialog';
 import { PasswordPrompt } from './components/PasswordPrompt';
-import { PageEditor } from './components/PageEditor';
-import { PassportDialog } from './components/PassportDialog';
 import { LockDialog, UnlockDialog } from './components/SecurityDialogs';
 import { insertionIndexAt } from './components/pageDrag';
 import { ReadView } from './components/ReadView';
@@ -45,6 +44,20 @@ function dropIndexAt(x: number, y: number): number | null {
   return insertionIndexAt(x, y);
 }
 
+/** Ctrl+V and the Win+V clipboard list, wherever focus is (text fields paste as usual). */
+function usePaste() {
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const s = useStore.getState();
+      if (isTyping(e.target) || s.dialog || s.busy || s.drag || !e.clipboardData) return;
+      const handled = pasteClipboard(e.clipboardData);
+      if (handled) e.preventDefault();
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, []);
+}
+
 /** App-wide shortcuts. The reader handles its own navigation/zoom keys. */
 function useShortcuts() {
   useEffect(() => {
@@ -58,7 +71,9 @@ function useShortcuts() {
         toggleFullscreen();
         return;
       }
-      if (isTyping(e.target) || s.dialog || s.busy || s.drag) return;
+      // Saving still works while typing in a text box.
+      const inTextBox = e.target instanceof Element && !!e.target.closest('[data-mark-ui]');
+      if ((isTyping(e.target) && !(inTextBox && (is('save') || is('saveCopy') || is('print')))) || s.dialog || s.busy || s.drag) return;
       const doc = getActiveDoc();
       const reading = doc?.view === 'read';
       // Selection, else the page in the preview panel.
@@ -167,12 +182,7 @@ function useNativeIntegration() {
     unlisteners.push(listen('merge-pending', scheduleMerge));
 
     // Tray → Quit: the only way (besides Task Manager) to really close DreamPDF.
-    unlisteners.push(
-      listen('quit-requested', async () => {
-        if (anyDirty() && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit'))) return;
-        await invoke('quit_app');
-      }),
-    );
+    unlisteners.push(listen('quit-requested', () => quitApp()));
 
     // Files dragged in from Explorer: show where they'd land, then insert or open them.
     unlisteners.push(
@@ -244,6 +254,21 @@ function useNoBrowserContextMenu() {
   }, []);
 }
 
+/**
+ * A touchpad pinch reaches the page as Ctrl+wheel (WebView2 sends it there as long as its
+ * pinch setting stays at the default). Outside the reader and page grid, which zoom on it,
+ * cancel it so the whole app never zooms like a web page.
+ */
+function useNoPageZoom() {
+  useEffect(() => {
+    const block = (e: WheelEvent) => {
+      if (e.ctrlKey) e.preventDefault();
+    };
+    window.addEventListener('wheel', block, { passive: false });
+    return () => window.removeEventListener('wheel', block);
+  }, []);
+}
+
 /** One view (grid or reader); zooms in/out of the page card when switching between them. */
 function ViewPane({ view, children }: { view: 'pages' | 'read'; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -268,8 +293,11 @@ export function App() {
   const dragging = htmlDragging || nativeFileDrag;
 
   useShortcuts();
+  usePaste();
+  useEffect(startUpdateChecks, []);
   useAutoSidebar();
   useNoBrowserContextMenu();
+  useNoPageZoom();
   useNativeIntegration();
 
   const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
@@ -345,8 +373,6 @@ export function App() {
       {dialog === 'imagesToPdf' && <ImagesToPdfDialog />}
       {dialog === 'crop' && <CropDialog />}
       {dialog === 'enhance' && <EnhanceDialog />}
-      {dialog === 'editPage' && <PageEditor />}
-      {dialog === 'passport' && <PassportDialog />}
       <PasswordPrompt />
       <DragGhost />
       <BusyOverlay />

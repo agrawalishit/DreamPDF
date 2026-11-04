@@ -55,11 +55,14 @@ export const SHORTCUTS = [
   { id: 'fitWidth', label: 'Fit width', group: 'Reader', scope: 'reader', defaults: ['Ctrl+2'] },
 
   { id: 'toolHand', label: 'Hand', group: 'Reader tools', scope: 'reader', defaults: ['H'] },
+  { id: 'toolPointer', label: 'Pointer', group: 'Reader tools', scope: 'reader', defaults: ['V'] },
   { id: 'toolPen', label: 'Pen', group: 'Reader tools', scope: 'reader', defaults: ['P'] },
   { id: 'toolHighlighter', label: 'Highlighter', group: 'Reader tools', scope: 'reader', defaults: ['M'] },
   { id: 'toolLine', label: 'Line', group: 'Reader tools', scope: 'reader', defaults: ['L'] },
   { id: 'toolEraser', label: 'Eraser', group: 'Reader tools', scope: 'reader', defaults: ['E'] },
-  { id: 'toolBack', label: 'Back to hand', group: 'Reader tools', scope: 'reader', defaults: ['Escape'] },
+  { id: 'toolText', label: 'Text box', group: 'Reader tools', scope: 'reader', defaults: ['T'] },
+  { id: 'toolBack', label: 'Back to pointer', group: 'Reader tools', scope: 'reader', defaults: ['Escape'] },
+  { id: 'toggleRulers', label: 'Rulers and guides', group: 'Reader tools', scope: 'reader', defaults: ['Shift+R'] },
 ] as const satisfies readonly ShortcutDef[];
 
 export type ShortcutId = (typeof SHORTCUTS)[number]['id'];

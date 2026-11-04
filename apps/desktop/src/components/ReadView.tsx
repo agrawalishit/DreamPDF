@@ -1,12 +1,19 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
+import { wheelZoomFactor } from '../lib/wheelZoom';
 import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
 import { newId, type Annotation, type PageNumberOptions, type PageRef, type Source } from '@dreampdf/engine';
-import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo } from '../lib/geometry';
+import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
+import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
 import { getPage, getPageInfo, peekThumbnail } from '../lib/thumbnails';
-import { STROKE_WIDTH, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type Tool } from '../store';
-import { MarkPath, NumberOverlay, OverlayShapes, PageSvg, pathD } from './Annotations';
+import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
+import { Mark, MarkPath, NumberOverlay, PageSvg, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
-import { cx } from './ui';
+import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
+import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
+import { Rulers, startGuideDrag } from './Rulers';
+import { MenuList, cx, useDismiss } from './ui';
 
 const PAD = 24; // space around and between pages (px)
 const GAP = 12;
@@ -24,12 +31,22 @@ function capture(el: Element, pointerId: number) {
 
 const infoKey = (p: PageRef) => `${p.sourceId}:${p.pageIndex}`;
 
+/** A page in the reader, for code following the pointer across pages. */
+export interface PageContext {
+  pageId: string;
+  vp: Viewport;
+  /** Screen -> visible page points, not held inside the page. */
+  toVisible(p: { clientX: number; clientY: number }): [number, number];
+  toClient(x: number, y: number): [number, number];
+}
+
 /** Continuous, Acrobat-style reader for one document, with drawing tools. */
 export function ReadView({ doc }: { doc: Doc }) {
   const sources = useStore((s) => s.sources);
   const zoom = useStore((s) => s.zoom);
   const fit = useStore((s) => s.fit);
   const tool = useStore((s) => s.tool);
+  const rulers = useStore((s) => s.rulers);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const pages = doc.pages;
@@ -68,6 +85,8 @@ export function ReadView({ doc }: { doc: Doc }) {
     return viewport(info, totalRotation(info, p.rotation));
   });
   const maxWidth = Math.max(1, ...sizes.map((s) => s.width));
+  const live = useRef({ pages, sizes });
+  live.current = { pages, sizes };
 
   // ---- navigation ---------------------------------------------------------
   const goTo = useCallback((i: number) => {
@@ -225,7 +244,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     };
   }, [docId]);
 
-  // Ctrl + mouse wheel zoom (non-passive so the page itself doesn't zoom).
+  // Ctrl + mouse wheel / touchpad pinch zoom (non-passive so the page itself doesn't zoom).
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -233,7 +252,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       if (!e.ctrlKey) return;
       e.preventDefault();
       const z = useStore.getState().zoom;
-      zoomAround(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * Math.exp(-e.deltaY * 0.0015))), e.clientX, e.clientY);
+      zoomAround(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * wheelZoomFactor(e))), e.clientX, e.clientY);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -272,8 +291,11 @@ export function ReadView({ doc }: { doc: Doc }) {
       else if (is('lastPage')) act(() => goTo(last));
       // Back to the page grid (the page just read glows there).
       else if (is('toggleView')) act(() => s.setView('pages'));
-      else if (is('toolBack') && s.tool !== 'hand') s.setTool('hand');
+      else if (is('toggleRulers')) act(() => s.setRulers(!s.rulers));
+      else if (is('toolBack') && s.tool !== 'pointer') s.setTool('pointer');
       else if (is('toolHand')) s.setTool('hand');
+      else if (is('toolPointer')) s.setTool('pointer');
+      else if (is('toolText')) s.setTool('text');
       else if (is('toolPen')) s.setTool('pen');
       else if (is('toolHighlighter')) s.setTool('highlighter');
       else if (is('toolLine')) s.setTool('line');
@@ -288,17 +310,67 @@ export function ReadView({ doc }: { doc: Doc }) {
     readerApi.goTo = goTo;
     readerApi.zoomTo = (z) => zoomAround(z);
     readerApi.fit = fitTo;
+    readerApi.scroller = () => scrollRef.current;
+    const contextOf = (i: number): PageContext | null => {
+      const el = pageEls.current[i];
+      const { pages, sizes } = live.current;
+      const page = pages[i];
+      const vp = sizes[i];
+      if (!el || !page || !vp) return null;
+      const scale = () => el.getBoundingClientRect().width / vp.width;
+      return {
+        pageId: page.id,
+        vp,
+        toVisible: ({ clientX, clientY }) => {
+          const r = el.getBoundingClientRect();
+          return [(clientX - r.left) / scale(), (clientY - r.top) / scale()];
+        },
+        toClient: (x, y) => {
+          const r = el.getBoundingClientRect();
+          return [r.left + x * scale(), r.top + y * scale()];
+        },
+      };
+    };
+    readerApi.pageContext = (id) => contextOf(live.current.pages.findIndex((p) => p.id === id));
+    readerApi.pageAt = (_x, y) => {
+      let best = -1;
+      let bestGap = Infinity;
+      pageEls.current.forEach((el, i) => {
+        if (!el || i >= live.current.pages.length) return;
+        const r = el.getBoundingClientRect();
+        const gap = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        if (gap < bestGap) {
+          bestGap = gap;
+          best = i;
+        }
+      });
+      return best < 0 ? null : contextOf(best);
+    };
+    readerApi.viewCenter = (i) => {
+      const box = scrollRef.current?.getBoundingClientRect();
+      const r = pageEls.current[i]?.getBoundingClientRect();
+      if (!box || !r) return null;
+      const z = useStore.getState().zoom;
+      return [
+        ((Math.max(box.left, r.left) + Math.min(box.right, r.right)) / 2 - r.left) / z,
+        ((Math.max(box.top, r.top) + Math.min(box.bottom, r.bottom)) / 2 - r.top) / z,
+      ];
+    };
     return () => {
+      readerApi.viewCenter = undefined;
+      readerApi.scroller = undefined;
+      readerApi.pageContext = undefined;
+      readerApi.pageAt = undefined;
       readerApi.goTo = undefined;
       readerApi.zoomTo = undefined;
       readerApi.fit = undefined;
     };
   }, [goTo, zoomAround, fitTo]);
 
-  // ---- hand tool: drag to pan ----------------------------------------------
+  // ---- hand and pointer tools: drag the page to pan --------------------------
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
-    if (tool !== 'hand' || e.button !== 0) return;
+    if ((tool !== 'hand' && tool !== 'pointer') || e.button !== 0) return;
     const el = scrollRef.current!;
     pan.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
     capture(el, e.pointerId);
@@ -312,11 +384,22 @@ export function ReadView({ doc }: { doc: Doc }) {
   };
   const endPan = () => (pan.current = null);
 
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const menuRef = useDismiss(!!menu, closeMenu);
+  const openMenu = useCallback((e: RMouseEvent, index: number) => {
+    e.preventDefault();
+    setMenu({ x: e.clientX, y: e.clientY, index });
+  }, []);
+
   return (
+    <div className={cx('h-full', rulers && 'grid grid-cols-[20px_minmax(0,1fr)] grid-rows-[20px_minmax(0,1fr)]')}>
+    {rulers && <Rulers root={scrollRef} zoom={zoom} readIndex={doc.readIndex} />}
     <div
       ref={scrollRef}
       tabIndex={-1}
       className={cx('h-full overflow-auto bg-sunken outline-none', tool === 'hand' && 'cursor-grab active:cursor-grabbing')}
+      style={tool === 'eraser' ? { cursor: ERASER_CURSOR } : undefined}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endPan}
@@ -341,9 +424,84 @@ export function ReadView({ doc }: { doc: Doc }) {
             root={scrollRef}
             numbers={doc.numbers}
             count={pages.length}
+            onMenu={openMenu}
           />
         ))}
       </div>
+    </div>
+    {menu && pages[menu.index] && createPortal(<PageMenu doc={doc} index={menu.index} x={menu.x} y={menu.y} menuRef={menuRef} onClose={closeMenu} />, document.body)}
+    </div>
+  );
+}
+
+/** The reader's right-click menu, for the page clicked on. */
+function PageMenu({
+  doc,
+  index,
+  x,
+  y,
+  menuRef,
+  onClose,
+}: {
+  doc: Doc;
+  index: number;
+  x: number;
+  y: number;
+  menuRef: React.RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+}) {
+  const s = useStore.getState();
+  const id = doc.pages[index]!.id;
+  const one = new Set([id]);
+  return (
+    <div
+      ref={menuRef}
+      className="fixed z-50"
+      style={{ left: Math.min(x, window.innerWidth - 250), top: Math.max(8, Math.min(y, window.innerHeight - 300)) }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <MenuList
+        onClose={onClose}
+        items={[
+          {
+            label: 'Crop & straighten…',
+            icon: <CropIcon width={15} />,
+            onSelect: () => {
+              s.select(id, 'single');
+              s.setDialog('crop');
+            },
+          },
+          { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, onSelect: () => s.rotate(one, -90) },
+          { label: 'Rotate right', icon: <RotateRightIcon width={15} />, onSelect: () => s.rotate(one, 90) },
+          { label: 'Duplicate', icon: <CopyIcon width={15} />, onSelect: () => s.duplicate(one) },
+          'sep',
+          { label: 'Copy image', icon: <ImageIcon width={15} />, onSelect: () => void copyPageImage(doc, index) },
+          { label: 'Save page as image…', icon: <ImageDownIcon width={15} />, onSelect: () => void savePageImage(doc, index) },
+          { label: 'Save page as PDF…', icon: <ExtractIcon width={15} />, onSelect: () => void savePagePdf(doc, index) },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Between pages and after the last: hovering shows a line with a button for a blank page. */
+function PageGap({ at, height }: { at: number; height: number }) {
+  return (
+    <div
+      className="group absolute top-full left-0 z-10 -right-9 flex items-center"
+      style={{ height }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="h-0.5 flex-1 rounded-full bg-accent-500 opacity-0 transition-opacity duration-100 group-hover:opacity-100" />
+      <button
+        type="button"
+        aria-label="Add a blank page here"
+        title="Add a blank page here"
+        onClick={() => addBlankPage(at)}
+        className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-500 text-white opacity-0 shadow transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
+      >
+        <PlusIcon width={13} height={13} />
+      </button>
     </div>
   );
 }
@@ -353,6 +511,12 @@ export const readerApi: {
   goTo?: (i: number) => void;
   zoomTo?: (z: number) => void;
   fit?: (mode: 'width' | 'page') => void;
+  /** Middle of what's visible of a page, in visible page points. */
+  viewCenter?: (i: number) => [number, number] | null;
+  scroller?: () => HTMLDivElement | null;
+  pageContext?: (pageId: string) => PageContext | null;
+  /** The page at this height on screen, or the nearest one. */
+  pageAt?: (x: number, y: number) => PageContext | null;
 } = {};
 
 
@@ -367,9 +531,15 @@ interface PageProps {
   root: React.RefObject<HTMLDivElement | null>;
   numbers?: PageNumberOptions;
   count: number;
+  onMenu: (e: RMouseEvent, index: number) => void;
 }
 
-const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zoom, tool, root, numbers, count }: PageProps) {
+/** Top-left and size of a text box being dragged out, in visible page points. */
+const HOVER_COLOR = '#8b3dff';
+const DEFAULT_BOX = { width: 200, height: 70 };
+const MIN_DRAG_PX = 8;
+
+const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zoom, tool, root, numbers, count, onMenu }: PageProps) {
   const rotation = totalRotation(info, page.rotation);
   const vp = viewport(info, rotation);
   const width = vp.width * zoom;
@@ -377,6 +547,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
   const canvasHost = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
+  const lifted = useStore((s) => s.markDrag === page.id);
 
   // Only pages near the viewport keep a rendered canvas.
   useEffect(() => {
@@ -436,12 +607,14 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
       }}
       data-index={index}
       className="relative shrink-0 bg-white shadow-md ring-1 ring-black/10"
-      style={{ width, height }}
+      style={{ width, height, zIndex: lifted ? 5 : undefined }}
+      onContextMenu={(e) => onMenu(e, index)}
     >
       <Placeholder page={page} info={info} zoom={zoom} />
       <div ref={canvasHost} className="absolute inset-0" />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
-      <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} />
+      <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
+      <PageGap at={index + 1} height={GAP} />
     </div>
   );
 });
@@ -473,22 +646,54 @@ function Placeholder({ page, info, zoom }: { page: PageRef; info: PageInfo; zoom
   );
 }
 
-/** Marks on a page plus pointer drawing for pen / highlighter / line / eraser. */
+/** The outline of the mark under the pointer. */
+function HoverOutline({ a }: { a: Annotation }) {
+  const look = { fill: 'none', stroke: HOVER_COLOR, strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke', pointerEvents: 'none' } as const;
+  if (a.kind === 'text' || a.kind === 'image') {
+    const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
+    return <polygon points={`${x},${y} ${rx},${ry} ${rx + bx - x},${ry + by - y} ${bx},${by}`} {...look} />;
+  }
+  return <path d={pathD(a.points)} {...look} />;
+}
+
+/** A guide: drag to move it, drag it onto a ruler to remove it. */
+function GuideLine({ pageId, axis, index, at }: { pageId: string; axis: 'x' | 'y'; index: number; at: number }) {
+  const onDown = (e: RPointerEvent) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    startGuideDrag(axis, { pageId, index });
+  };
+  return axis === 'x' ? (
+    <div className="absolute inset-y-0 z-10 w-[7px] -translate-x-[3px] cursor-ew-resize" data-mark-ui style={{ left: at }} onPointerDown={onDown}>
+      <div className="mx-auto h-full w-px bg-[#00a3c4]" />
+    </div>
+  ) : (
+    <div className="absolute inset-x-0 z-10 h-[7px] -translate-y-[3px] cursor-ns-resize" data-mark-ui style={{ top: at }} onPointerDown={onDown}>
+      <div className="mt-[3px] h-px w-full bg-[#00a3c4]" />
+    </div>
+  );
+}
+
+/** Marks on a page plus pointer input: drawing, text boxes, erasing and selecting. */
 function DrawLayer({
   page,
   info,
   rotation,
   zoom,
   tool,
+  root,
 }: {
   page: PageRef;
   info: PageInfo;
   rotation: number;
   zoom: number;
   tool: Tool;
+  root: React.RefObject<HTMLDivElement | null>;
 }) {
   const penColor = useStore((s) => s.penColor);
   const highlightColor = useStore((s) => s.highlightColor);
+  const strokeWidths = useStore((s) => s.strokeWidths);
   // The live stroke lives in a ref: pointer events can arrive faster than React re-renders.
   const draftRef = useRef<number[] | null>(null);
   const [draft, setDraftState] = useState<number[] | null>(null);
@@ -496,26 +701,60 @@ function DrawLayer({
     draftRef.current = d;
     setDraftState(d);
   };
+  // A text box being dragged out, in visible page points.
+  const rectRef = useRef<{ x0: number; y0: number; x1: number; y1: number; tap: boolean } | null>(null);
+  const [rect, setRectState] = useState<typeof rectRef.current>(null);
+  const setRect = (r: typeof rectRef.current) => {
+    rectRef.current = r;
+    setRectState(r);
+  };
   const svgRef = useRef<SVGSVGElement>(null);
-  const marks = page.annotations ?? [];
+  const sel = useStore((s) => (s.markSel?.pageId === page.id ? s.markSel : null));
+  const snap = useStore((s) => (s.snap?.pageId === page.id ? s.snap : null));
+  const lifted = useStore((s) => s.markDrag === page.id);
+  const guides = useStore((s) => (s.rulers ? s.docs.find((d) => d.id === s.activeId)?.guides?.[page.id] : undefined));
+  const [hover, setHover] = useState<string | null>(null);
+  const saved = page.annotations ?? [];
+  const marks = sel?.pending ? [...saved, sel.pending] : saved;
+  const selected = sel && marks.find((a) => a.id === sel.id);
   const drawing = tool === 'pen' || tool === 'highlighter' || tool === 'line';
   const vp = viewport(info, rotation);
 
-  const toPdf = (e: { clientX: number; clientY: number }): [number, number] => {
+  /** A point on this page in visible points, held inside the page. */
+  const toVisible = (e: { clientX: number; clientY: number }): [number, number] => {
     const r = svgRef.current!.getBoundingClientRect();
-    return toPdfPoint(vp, (e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom);
+    return [Math.min(vp.width, Math.max(0, (e.clientX - r.left) / zoom)), Math.min(vp.height, Math.max(0, (e.clientY - r.top) / zoom))];
   };
+  const toPagePdf = (e: { clientX: number; clientY: number }) => toPdfPoint(vp, ...toVisible(e));
+
+  /** A point in visible points, also past the page's edge. */
+  const toFreeVisible = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = svgRef.current!.getBoundingClientRect();
+    return [(e.clientX - r.left) / zoom, (e.clientY - r.top) / zoom];
+  };
+  const toPdf = (e: { clientX: number; clientY: number }) => toPdfPoint(vp, ...toFreeVisible(e));
 
   const onDown = (e: RPointerEvent<SVGSVGElement>) => {
-    if (!drawing || e.button !== 0) return;
+    if ((!drawing && tool !== 'text') || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     capture(e.currentTarget, e.pointerId);
+    if (tool === 'text') {
+      const [x, y] = toVisible(e);
+      // The click that closes one box doesn't open another; a drag does.
+      setRect({ x0: x, y0: y, x1: x, y1: y, tap: deselectedAt.time !== e.timeStamp });
+      return;
+    }
     const [x, y] = toPdf(e);
     setDraft(tool === 'line' ? [x, y, x, y] : [x, y]);
   };
 
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
+    if (rectRef.current) {
+      const [x1, y1] = toVisible(e);
+      setRect({ ...rectRef.current, x1, y1 });
+      return;
+    }
     const draft = draftRef.current;
     if (!draft) return;
     let [x, y] = toPdf(e);
@@ -537,15 +776,45 @@ function DrawLayer({
     setDraft([...draft, x, y]);
   };
 
+  const finishRect = (r: NonNullable<typeof rect>) => {
+    setRect(null);
+    let x = Math.min(r.x0, r.x1);
+    let y = Math.min(r.y0, r.y1);
+    let w = Math.abs(r.x1 - r.x0);
+    let h = Math.abs(r.y1 - r.y0);
+    if (w * zoom < MIN_DRAG_PX && h * zoom < MIN_DRAG_PX) {
+      if (!r.tap) return;
+      // A plain click: a box of the usual size, kept on the page.
+      w = Math.min(DEFAULT_BOX.width, vp.width);
+      h = Math.min(DEFAULT_BOX.height, vp.height);
+      x = Math.min(x, vp.width - w);
+      y = Math.min(y, vp.height - h);
+    }
+    w = Math.max(w, 28);
+    h = Math.max(h, 16);
+    const s = useStore.getState();
+    const { font, align, color, size } = s.textStyle;
+    const pending: Annotation = {
+      id: newId('a'),
+      kind: 'text',
+      color,
+      width: 0,
+      points: boxPoints(vp, x, y, w, h),
+      text: { text: '', font, align, size, bg: null, bgOpacity: 0 },
+    };
+    s.selectMark({ pageId: page.id, id: pending.id, editing: true, session: newId('s'), pending });
+  };
+
   const onUp = () => {
+    if (rectRef.current) return finishRect(rectRef.current);
     const draft = draftRef.current;
     if (!draft || !drawing) return;
-    const kind = tool as Annotation['kind'];
+    const kind = tool as StrokeTool;
     const a: Annotation = {
       id: newId('a'),
       kind,
       color: kind === 'highlighter' ? highlightColor : penColor,
-      width: STROKE_WIDTH[kind],
+      width: strokeWidths[kind],
       points: draft.map((v) => Math.round(v * 100) / 100),
     };
     setDraft(null);
@@ -554,52 +823,109 @@ function DrawLayer({
 
   const erase = (id: string) => useStore.getState().setAnnotations(page.id, (list) => list.filter((a) => a.id !== id));
 
+  const pick = (e: RPointerEvent, a: Annotation) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const s = useStore.getState();
+    const editing = tool === 'text';
+    s.selectMark({ pageId: page.id, id: a.id, editing, session: newId('s') });
+    if (!editing) startMove(e, a, page.id);
+  };
+
+  // What each tool can reach. Hit areas are wide so thin strokes are easy to catch.
+  const reachable = tool === 'eraser' || tool === 'pointer' ? saved : tool === 'text' ? saved.filter((a) => a.kind === 'text') : [];
+  const hitProps = (a: Annotation) =>
+    tool === 'eraser'
+      ? {
+          onPointerDown: (e: RPointerEvent) => {
+            e.stopPropagation();
+            erase(a.id);
+          },
+          onPointerEnter: (e: RPointerEvent) => e.buttons === 1 && erase(a.id),
+        }
+      : {
+          onPointerDown: (e: RPointerEvent) => e.button === 0 && pick(e, a),
+          onPointerEnter: () => setHover(a.id),
+          onPointerLeave: () => setHover((h) => (h === a.id ? null : h)),
+          style: { cursor: tool === 'text' ? 'text' : 'move' },
+        };
+  const hovered = tool === 'pointer' && hover !== sel?.id ? saved.find((a) => a.id === hover) : undefined;
+
   const draftMark =
     draft && drawing
       ? {
-          kind: tool as Annotation['kind'],
+          kind: tool as StrokeTool,
           color: tool === 'highlighter' ? highlightColor : penColor,
-          width: STROKE_WIDTH[tool as Annotation['kind']],
+          width: strokeWidths[tool as StrokeTool],
           points: draft,
         }
       : null;
 
   return (
-    <PageSvg
-      ref={svgRef}
-      info={info}
-      rotation={rotation}
-      className={cx('absolute inset-0 h-full w-full touch-none', drawing ? 'cursor-crosshair' : 'pointer-events-none')}
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={() => setDraft(null)}
-    >
-      {page.overlays && <OverlayShapes overlays={page.overlays} />}
-      {marks.map((a) => (
-        <MarkPath key={a.id} a={a} />
-      ))}
-      {tool === 'eraser' &&
-        marks.map((a) => (
-          // Wide invisible hit area so thin strokes are easy to erase.
-          <path
-            key={`hit-${a.id}`}
-            d={pathD(a.points)}
-            fill="none"
-            stroke="transparent"
-            strokeWidth={Math.max(a.width, 14 / zoom)}
-            strokeLinecap="round"
-            className="cursor-pointer"
-            style={{ pointerEvents: 'stroke' }}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              erase(a.id);
-            }}
-            onPointerEnter={(e) => e.buttons === 1 && erase(a.id)}
-          />
+    <>
+      <PageSvg
+        ref={svgRef}
+        info={info}
+        rotation={rotation}
+        className={cx('absolute inset-0 h-full w-full touch-none', !drawing && tool !== 'text' && 'pointer-events-none')}
+        style={{
+          ...(drawing
+            ? { cursor: toolCursor(tool, tool === 'highlighter' ? highlightColor : penColor, strokeWidths[tool as StrokeTool] * zoom) }
+            : tool === 'text'
+              ? { cursor: 'crosshair' }
+              : undefined),
+          overflow: lifted ? 'visible' : undefined,
+        }}
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={() => {
+          setDraft(null);
+          setRect(null);
+        }}
+      >
+        {marks.map((a) => (
+          <Mark key={a.id} a={a} hideText={sel?.editing && a.id === sel.id} />
         ))}
-      {draftMark && <MarkPath a={draftMark} />}
-    </PageSvg>
+        {reachable.map((a) => {
+          if (a.kind === 'text' || a.kind === 'image') {
+            const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
+            return <polygon key={`hit-${a.id}`} points={`${x},${y} ${rx},${ry} ${rx + bx - x},${ry + by - y} ${bx},${by}`} fill="transparent" pointerEvents="all" {...hitProps(a)} />;
+          }
+          const { style, ...handlers } = hitProps(a);
+          return (
+            <path
+              key={`hit-${a.id}`}
+              d={pathD(a.points)}
+              fill="none"
+              stroke="transparent"
+              strokeWidth={Math.max(a.width, 14 / zoom)}
+              strokeLinecap="round"
+              style={{ pointerEvents: 'stroke', ...style }}
+              {...handlers}
+            />
+          );
+        })}
+        {draftMark && <MarkPath a={draftMark} />}
+        {hovered && <HoverOutline a={hovered} />}
+      </PageSvg>
+      {guides?.x.map((x, i) => <GuideLine key={`x${i}`} pageId={page.id} axis="x" index={i} at={x * zoom} />)}
+      {guides?.y.map((y, i) => <GuideLine key={`y${i}`} pageId={page.id} axis="y" index={i} at={y * zoom} />)}
+      {snap?.x.map((x) => <div key={`sx${x}`} className="pointer-events-none absolute inset-y-0 z-30 w-px bg-[#e100e1]" style={{ left: x * zoom }} />)}
+      {snap?.y.map((y) => <div key={`sy${y}`} className="pointer-events-none absolute inset-x-0 z-30 h-px bg-[#e100e1]" style={{ top: y * zoom }} />)}
+      {rect && (
+        <div
+          className="pointer-events-none absolute border border-dashed border-accent-500"
+          style={{
+            left: Math.min(rect.x0, rect.x1) * zoom,
+            top: Math.min(rect.y0, rect.y1) * zoom,
+            width: Math.abs(rect.x1 - rect.x0) * zoom,
+            height: Math.abs(rect.y1 - rect.y0) * zoom,
+          }}
+        />
+      )}
+      {sel && selected && <MarkEditor key={sel.id} mark={selected} sel={sel} vp={vp} zoom={zoom} root={root} toPdf={toPagePdf} toVisible={toFreeVisible} />}
+    </>
   );
 }
 

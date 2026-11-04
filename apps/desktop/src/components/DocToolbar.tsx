@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { keyLabel, type ShortcutId } from '../lib/shortcuts';
 import { pickAndInsert } from '../actions';
-import { getActiveDoc, useStore, type Doc, type Tool } from '../store';
-import { ColorPicker } from './ColorPicker';
+import { getActiveDoc, useStore, type Doc, type Tool, type StrokeTool } from '../store';
+import { ColorPicker, ThicknessPicker } from './ColorPicker';
 import {
   BookIcon,
   ChevronDownIcon,
@@ -16,6 +16,9 @@ import {
   MergeIcon,
   PenIcon,
   PlusIcon,
+  PointerIcon,
+  RulerIcon,
+  TextBoxIcon,
   FilePlusIcon,
 } from './icons';
 import { addBlankPage } from '../pageTools';
@@ -24,10 +27,12 @@ import { Button, Divider, IconButton, MenuList, Segmented, useDismiss } from './
 
 const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode }[] = [
   { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={17} height={17} /> },
+  { tool: 'pointer', label: 'Pointer (select, move and resize marks)', key: 'toolPointer', icon: <PointerIcon width={17} height={17} /> },
   { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={17} height={17} /> },
   { tool: 'highlighter', label: 'Highlighter', key: 'toolHighlighter', icon: <HighlighterIcon width={17} height={17} /> },
   { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={17} height={17} /> },
   { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={17} height={17} /> },
+  { tool: 'text', label: 'Text box (drag on the page)', key: 'toolText', icon: <TextBoxIcon width={17} height={17} /> },
 ];
 
 /** Insertion point: after the last selected page, else at the end. */
@@ -100,9 +105,10 @@ function PageBox({ doc }: { doc: Doc }) {
 
 export function DocToolbar({ doc }: { doc: Doc }) {
   const tool = useStore((s) => s.tool);
+  const rulers = useStore((s) => s.rulers);
   const penColor = useStore((s) => s.penColor);
   const highlightColor = useStore((s) => s.highlightColor);
-  const { setView, setTool, setInkColor } = useStore.getState();
+  const { setView, setTool, setInkColor, setRulers } = useStore.getState();
   const reading = doc.view === 'read';
   const current = tool === 'highlighter' ? highlightColor : penColor;
   const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'line';
@@ -138,10 +144,15 @@ export function DocToolbar({ doc }: { doc: Doc }) {
                 {t.icon}
               </IconButton>
             ))}
+            <Divider />
+            <IconButton label={`Rulers and guides (${keyLabel('toggleRulers')})`} pressed={rulers} onClick={() => setRulers(!rulers)}>
+              <RulerIcon width={17} height={17} />
+            </IconButton>
             {showColors && (
               <>
                 <Divider />
-                <ColorPicker value={current} highlighter={tool === 'highlighter'} onChange={setInkColor} />
+                <ColorPicker value={current} palette={tool === 'highlighter' ? 'highlight' : 'ink'} onChange={setInkColor} />
+                <ThicknessPicker tool={tool as StrokeTool} color={current} />
               </>
             )}
           </>

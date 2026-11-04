@@ -17,7 +17,7 @@ export interface Loaded {
   protection?: LockOptions;
 }
 
-export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<Loaded> {
+export async function loadSource(file: PickedFile, imageFit: ImageFit, imageMargin?: number): Promise<Loaded> {
   const { name, bytes } = file;
   const id = newId('src');
 
@@ -45,7 +45,7 @@ export async function loadSource(file: PickedFile, imageFit: ImageFit): Promise<
   }
   if (!image) throw new Error(`"${name}" is not a PDF or a supported image.`);
 
-  const pdf = await imageToPdf(image.bytes, image.mime, imageFit);
+  const pdf = await imageToPdf(image.bytes, image.mime, imageFit, imageMargin);
   return { source: { id, kind: 'pdf', name, bytes: pdf, pageCount: 1 }, image };
 }
 
@@ -79,8 +79,9 @@ export async function loadLocked(file: PickedFile, password: string): Promise<Lo
 export async function loadSources(
   files: PickedFile[],
   imageFit: ImageFit,
+  imageMargin?: number,
 ): Promise<{ loaded: Loaded[]; errors: string[]; locked: PickedFile[] }> {
-  const results = await Promise.allSettled(files.map((f) => loadSource(f, imageFit)));
+  const results = await Promise.allSettled(files.map((f) => loadSource(f, imageFit, imageMargin)));
   const loaded: Loaded[] = [];
   const errors: string[] = [];
   const locked: PickedFile[] = [];

@@ -334,6 +334,7 @@ pub fn run() {
       let _ = app.emit(if merge { "merge-pending" } else { "files-pending" }, ());
     }))
     .plugin(tauri_plugin_dialog::init())
+    .plugin(tauri_plugin_updater::Builder::new().build())
     .manage(Mutex::new(files))
     .manage(bookmarks::BookmarksState::default())
     .invoke_handler(tauri::generate_handler![
@@ -387,8 +388,11 @@ pub fn run() {
       if let Some(w) = app.get_webview_window("main") {
         lock_down_webview(&w);
       }
+      // Release builds only: a test build mustn't point Explorer at itself.
       #[cfg(windows)]
-      std::thread::spawn(register_merge_verb);
+      if !cfg!(debug_assertions) {
+        std::thread::spawn(register_merge_verb);
+      }
 
 
       let show = MenuItem::with_id(app, "show", "Open DreamPDF", true, None::<&str>)?;

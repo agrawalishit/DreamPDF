@@ -12,7 +12,7 @@ import { savePagesAsImages, toolPages } from '../pageTools';
 import { useActiveDoc, useStore } from '../store';
 import { ImageDownIcon, ImageIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
-import { Button, Dialog, IconButton, Segmented, cx, inputClass, labelClass } from './ui';
+import { Button, Dialog, IconButton, MarginPicker, Segmented, cx, inputClass, labelClass } from './ui';
 
 type Scope = 'current' | 'selected' | 'all' | 'custom';
 
@@ -226,7 +226,9 @@ function ImageTile({ img, index, onRemove }: { img: PickedImage; index: number; 
 export function ImagesToPdfDialog() {
   const setDialog = useStore((s) => s.setDialog);
   const imageFit = useStore((s) => s.imageFit);
+  const savedMargin = useStore((s) => s.imageMargin);
   const close = () => setDialog(null);
+  const [margin, setMargin] = useState(savedMargin);
   const [images, setImages] = useState<PickedImage[]>([]);
   const [fit, setFit] = useState<ImageFit>(imageFit);
   useEffect(() => () => images.forEach((i) => URL.revokeObjectURL(i.url)), []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -262,7 +264,8 @@ export function ImagesToPdfDialog() {
             variant="primary"
             disabled={images.length === 0}
             onClick={async () => {
-              if (fit !== useStore.getState().imageFit) await applyImageFit(fit);
+              const s = useStore.getState();
+              if (fit !== s.imageFit || margin !== s.imageMargin) await applyImageFit(fit, margin);
               if (await imagesToPdf(images)) close();
             }}
           >
@@ -287,6 +290,9 @@ export function ImagesToPdfDialog() {
             Sort by name
           </Button>
         )}
+      </div>
+      <div className="mb-3">
+        <MarginPicker value={margin} disabled={fit !== 'a4'} onChange={setMargin} />
       </div>
       {images.length === 0 ? (
         <button
