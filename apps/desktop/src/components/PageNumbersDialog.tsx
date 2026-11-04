@@ -104,7 +104,7 @@ export function PageNumbersDialog() {
 
   const close = () => setDialog(null);
   // As tall as the settings column, and never so tall that the dialog has to scroll at 1080p.
-  const previewSize = Math.round(Math.max(240, Math.min(500, window.innerHeight * 0.9 - 230)));
+  const previewSize = Math.round(Math.max(240, window.innerHeight * 0.94 - 190));
   if (!doc) return null;
 
   const numbered = pages.length - (opts.skipFirst && pages.length ? 1 : 0);
@@ -125,7 +125,7 @@ export function PageNumbersDialog() {
   return (
     <Dialog
       title="Page numbers"
-      width="max-w-5xl"
+      width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
         <>

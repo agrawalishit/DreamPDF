@@ -77,6 +77,22 @@ export const ChevronDownIcon = (p: P) => (
     <path d="m6 9 6 6 6-6" />
   </svg>
 );
+export const ColumnsIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M12 4v16" />
+  </svg>
+);
+export const SwapIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="m16 3 4 4-4 4M20 7H4M8 21l-4-4 4-4M4 17h16" />
+  </svg>
+);
+export const DropletIcon = (p: P) => (
+  <svg {...base(p)}>
+    <path d="M12 2.7s6.5 6.4 6.5 11.3a6.5 6.5 0 0 1-13 0C5.5 9.1 12 2.7 12 2.7Z" />
+  </svg>
+);
 export const HashIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18" />

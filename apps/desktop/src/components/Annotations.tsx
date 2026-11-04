@@ -5,11 +5,13 @@ import {
   boxFrame,
   type BoxFrame,
   layoutTextBox,
+  layoutWatermark,
   pageNumberPosition,
   pageNumberText,
   type Annotation,
   type PageNumberOptions,
   type Source,
+  type WatermarkOptions,
 } from '@dreampdf/engine';
 import { imageMask, imageUrl } from '../lib/markImage';
 import { fontFamilyOf, useTextFontsReady } from '../lib/textFonts';
@@ -175,6 +177,34 @@ export function PageSvg({
       {...rest}
     >
       <g transform={`matrix(${vp.transform.join(' ')})`}>{children}</g>
+    </svg>
+  );
+}
+
+/** The watermark exactly where export draws it, on a page `width` x `height` as seen. */
+export function WatermarkOverlay({ opts, width, height }: { opts: WatermarkOptions; width: number; height: number }) {
+  const ready = useTextFontsReady();
+  const layout = ready ? layoutWatermark(opts, width, height) : null;
+  if (!layout) return null;
+  return (
+    <svg data-watermark viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+      {layout.centers.map(([x, y], i) => (
+        <g key={i} transform={`translate(${x} ${y}) rotate(${(-layout.angle * 180) / Math.PI})`}>
+          <text
+            y={layout.baseline}
+            fontSize={layout.size}
+            fill={opts.color}
+            fillOpacity={opts.opacity}
+            style={{ whiteSpace: 'pre', textRendering: 'geometricPrecision', fontKerning: 'none', fontFeatureSettings: TEXT_CSS_FEATURES }}
+          >
+            {layout.runs.map((r, k) => (
+              <tspan key={k} x={r.x} fontFamily={fontFamilyOf(r.font)}>
+                {r.text}
+              </tspan>
+            ))}
+          </text>
+        </g>
+      ))}
     </svg>
   );
 }

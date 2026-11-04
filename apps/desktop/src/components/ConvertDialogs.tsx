@@ -77,7 +77,7 @@ export function PdfToImagesDialog() {
   return (
     <Dialog
       title="Save pages as images"
-      width="max-w-xl"
+      width="max-w-5xl"
       onClose={close}
       footer={
         <>
@@ -250,7 +250,7 @@ export function ImagesToPdfDialog() {
   return (
     <Dialog
       title="Images to PDF"
-      width="max-w-3xl"
+      width="max-w-6xl"
       onClose={close}
       footer={
         <>
@@ -310,7 +310,7 @@ export function ImagesToPdfDialog() {
         <>
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={images.map((i) => i.id)} strategy={rectSortingStrategy}>
-              <ul className="grid max-h-[52vh] grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 overflow-y-auto p-0.5">
+              <ul className="grid max-h-[62vh] grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 overflow-y-auto p-0.5">
                 {images.map((img, i) => (
                   <ImageTile
                     key={img.id}

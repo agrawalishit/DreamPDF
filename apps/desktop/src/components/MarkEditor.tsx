@@ -22,7 +22,7 @@ import { fontFamilyOf, useTextFontsReady } from '../lib/textFonts';
 import { TEXT_BG_OPACITY, getActiveDoc, useStore, type MarkSelection } from '../store';
 import { ColorPicker, NO_COLOR } from './ColorPicker';
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, ChevronDownIcon, CropIcon, LockIcon, MinusIcon, OutlineIcon, PlusIcon, PositionIcon, RotateRightIcon, UnlockIcon } from './icons';
-import { readerApi, type PageContext } from './ReadView';
+import { pageUnder, readerApi, type PageContext } from './ReadView';
 import { Divider, cx, useDismiss } from './ui';
 
 /** Smallest box side, in points. */
@@ -118,7 +118,7 @@ function shifted(points: number[], vp: Viewport, dx: number, dy: number): number
  */
 export function startMove(start: ClientPoint, mark: Annotation, pageId: string) {
   let page = readerApi.pageContext?.(pageId);
-  const scroller = readerApi.scroller?.();
+  let scroller = readerApi.scroller?.();
   if (!page || !scroller) return;
   const store = useStore.getState;
   const merge = newId('drag');
@@ -152,12 +152,14 @@ export function startMove(start: ClientPoint, mark: Annotation, pageId: string) 
     }
     const points = shifted(base, cur.vp, dx, dy);
     const [cx, cy] = cur.toClient((b.x0 + b.x1) / 2 + dx, (b.y0 + b.y1) / 2 + dy);
-    const over = readerApi.pageAt?.(cx, cy);
+    // In a split screen the other file's reader takes it too.
+    const over = pageUnder(cx, cy) ?? readerApi.pageAt?.(cx, cy);
     if (over && over.pageId !== cur.pageId && !store().markSel?.pending) {
       base = pointsOnPage(base, cur, over);
       [sx, sy] = onOtherPage(cur, over, sx, sy);
-      store().moveMark(over.pageId, pointsOnPage(points, cur, over).map(round), merge);
+      store().moveMark(over.pageId, pointsOnPage(points, cur, over).map(round), merge, over.docId);
       page = over;
+      scroller = readerApi.scroller?.() ?? scroller;
       targets = targetsOn(over.pageId, mark.id, over.vp);
       useStore.setState({ markDrag: over.pageId, snap: null });
       return;
@@ -168,7 +170,7 @@ export function startMove(start: ClientPoint, mark: Annotation, pageId: string) 
 
   const scroll = () => {
     frame = requestAnimationFrame(scroll);
-    if (!last) return;
+    if (!last || !scroller) return;
     const r = scroller.getBoundingClientRect();
     const near = Math.max(r.top + SCROLL_EDGE - last.clientY, 0) - Math.max(last.clientY - r.bottom + SCROLL_EDGE, 0);
     if (near === 0) return;
@@ -488,7 +490,7 @@ function Slider({
   );
 }
 
-function FontMenu({ value, onChange }: { value: TextContent['font']; onChange: (f: TextContent['font']) => void }) {
+export function FontMenu({ value, onChange }: { value: TextContent['font']; onChange: (f: TextContent['font']) => void }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   const ref = useDismiss(open, close);

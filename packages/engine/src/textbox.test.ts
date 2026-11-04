@@ -3,7 +3,8 @@ import { PDFDocument, degrees } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { exportPdf } from './export';
-import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, layoutTextBox, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
+import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, layoutTextBox, layoutWatermark, placeWatermark, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
+import { DEFAULT_WATERMARK } from './types';
 import type { Annotation, PageRef, Source, TextContent } from './types';
 import { pagesOfSource } from './workspace';
 
@@ -117,6 +118,75 @@ describe('text box fitting', () => {
 
   it('copes with an empty box', () => {
     expect(layoutTextBox(content(''), 100, 30).lines).toHaveLength(1);
+  });
+});
+
+describe('watermarks', () => {
+  const page = async (width: number, height: number, rotate: number) => {
+    const doc = await PDFDocument.create();
+    doc.addPage([width, height]).setRotation(degrees(rotate));
+    const bytes = await doc.save();
+    return { id: 's', kind: 'pdf', name: 's.pdf', bytes, pageCount: 1 } satisfies Source;
+  };
+  const opts = { ...DEFAULT_WATERMARK, text: 'Made by Ishit', opacity: 0.2 };
+
+  it('sizes the text to the diagonal, and keeps short text from getting huge', () => {
+    const layout = layoutWatermark(opts, 400, 500)!;
+    expect(layout.angle).toBeCloseTo(Math.atan2(500, 400));
+    expect(layoutWatermark({ ...opts, scale: 0.4 }, 400, 500)!.size).toBeLessThan(layout.size);
+    expect(layoutWatermark({ ...opts, text: 'A' }, 400, 500)!.size).toBeLessThanOrEqual(140);
+    expect(layoutWatermark({ ...opts, text: '  ' }, 400, 500)).toBeNull();
+  });
+
+  it('stays on the page at a corner, at any angle', () => {
+    for (const angle of [0, 30, -45]) {
+      const small = { ...opts, scale: 0.4, angle, x: 1, y: 1 };
+      const { size, centers, runs } = layoutWatermark(small, 400, 500)!;
+      const [cx, cy] = centers[0]!;
+      const half = Math.abs(runs[0]!.x);
+      const a = (angle * Math.PI) / 180;
+      expect(cx + half * Math.abs(Math.cos(a)) + (size * Math.abs(Math.sin(a))) / 2).toBeLessThanOrEqual(400);
+      expect(cy + half * Math.abs(Math.sin(a)) + (size * Math.abs(Math.cos(a))) / 2).toBeLessThanOrEqual(500);
+    }
+  });
+
+  it('finds the place for a spot on the page, and stops at the margins', () => {
+    const small = { ...opts, scale: 0.4, angle: 0 };
+    const { x, y } = placeWatermark(small, 400, 500, 150, 300);
+    const [cx, cy] = layoutWatermark({ ...small, x, y }, 400, 500)!.centers[0]!;
+    expect(cx).toBeCloseTo(150, 5);
+    expect(cy).toBeCloseTo(300, 5);
+    expect(placeWatermark(small, 400, 500, -50, 9999)).toEqual({ x: 0, y: 1 });
+  });
+
+  it('fills a page with staggered copies', async () => {
+    const s = await page(400, 500, 0);
+    const tile = { ...opts, tile: true };
+    expect(layoutWatermark(tile, 400, 500)!.centers.length).toBeGreaterThan(5);
+    const out = await exportPdf(new Map([[s.id, s]]), pagesOfSource(s), { watermark: tile });
+    const pdf = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
+    const copies = (await pdf.getTextContent()).items.filter((i) => 'str' in i && i.str.includes('Made'));
+    // Copies that start off the page have no 'Made' for pdf.js to find.
+    expect(copies.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each([0, 90, 180, 270])('runs bottom left to top right across a page rotated %i', async (rotate) => {
+    const s = await page(400, 500, rotate);
+    const out = await exportPdf(new Map([[s.id, s]]), pagesOfSource(s), { watermark: opts });
+    const pdf = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
+    const vp = pdf.getViewport({ scale: 1 });
+    const item = (await pdf.getTextContent()).items.find((i) => 'str' in i && i.str.includes('Made')) as { transform: number[]; width: number };
+    const [a, b, , , e, f] = item.transform as [number, number, number, number, number, number];
+    const len = Math.hypot(a, b);
+    const [x0, y0] = vp.convertToViewportPoint(e, f) as [number, number];
+    const [x1, y1] = vp.convertToViewportPoint(e + (a / len) * item.width, f + (b / len) * item.width) as [number, number];
+    // Up and to the right on screen, along the page's own diagonal, centred.
+    expect(Math.atan2(y0 - y1, x1 - x0)).toBeCloseTo(Math.atan2(vp.height, vp.width), 2);
+    // Its baseline's middle sits just below the centre, by half the letters' height.
+    const [dx, dy] = [(x0 + x1) / 2 - vp.width / 2, (y0 + y1) / 2 - vp.height / 2];
+    expect(Math.hypot(dx, dy)).toBeCloseTo(layoutWatermark(opts, vp.width, vp.height)!.baseline, 0);
+    expect(dx).toBeGreaterThan(0);
+    expect(dy).toBeGreaterThan(0);
   });
 });
 

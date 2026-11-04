@@ -18,7 +18,7 @@ import {
   type TextContent,
   type TextFont,
 } from '@dreampdf/engine';
-import { DEFAULT_IMAGE_MARGIN } from '@dreampdf/engine';
+import { DEFAULT_IMAGE_MARGIN, DEFAULT_WATERMARK, type WatermarkOptions } from '@dreampdf/engine';
 import type { Bookmark } from './lib/fileAccess';
 import type { Guides } from './lib/snap';
 import { noteTransition } from './lib/viewTransition';
@@ -34,6 +34,7 @@ export type Dialog =
   | 'split'
   | 'extract'
   | 'pageNumbers'
+  | 'watermark'
   | 'settings'
   | 'shortcuts'
   | 'merge'
@@ -74,6 +75,8 @@ export interface Doc {
   readIndex: number;
   /** Page numbers stamped on save/export (and shown live), or none. */
   numbers?: PageNumberOptions;
+  /** Text across every page, stamped on save/export (and shown live), or none. */
+  watermark?: WatermarkOptions;
   /** Password the file had when opened (or was given); Save and Save a copy keep it. */
   protection?: LockOptions;
   /** Key of the last change: another change with the same key joins its undo step. */
@@ -121,6 +124,15 @@ const savedTextStyle = (): TextStyle => {
   }
 };
 
+const WATERMARK_KEY = 'dreampdf.watermark';
+const savedWatermark = (): WatermarkOptions => {
+  try {
+    return { ...DEFAULT_WATERMARK, ...JSON.parse(localStorage.getItem(WATERMARK_KEY) ?? '{}') };
+  } catch {
+    return DEFAULT_WATERMARK;
+  }
+};
+
 const RULERS_KEY = 'dreampdf.rulers';
 const IMAGE_MARGIN_KEY = 'dreampdf.imageMargin';
 const savedImageMargin = () => {
@@ -138,6 +150,16 @@ const savedRulers = () => {
     return false;
   }
 };
+
+export type SplitSide = 'left' | 'right';
+
+/** Two documents side by side. `activeId` is always one of them. */
+export interface SplitScreen {
+  left: string;
+  right: string;
+  /** The left side's share of the width. */
+  ratio: number;
+}
 
 /** Alignment lines shown while a mark is snapped, in visible page points. */
 export interface SnapLines {
@@ -297,6 +319,11 @@ export interface State {
   zoom: number;
   fit: Fit;
   markSel: MarkSelection | null;
+  split: SplitScreen | null;
+  /** Zoom of the split-screen side that isn't active; the active one uses `zoom` and `fit`. */
+  paneViews: Record<string, { zoom: number; fit: Fit }>;
+  /** A file being dragged out of the sidebar, to open in split screen. */
+  tabDrag: { docId: string; x: number; y: number } | null;
   /** Rulers and guides are showing. */
   rulers: boolean;
   snap: SnapLines | null;
@@ -309,6 +336,8 @@ export interface State {
 
   /** Last page-number settings used (the dialog's starting point). */
   pageNumbers: PageNumberOptions;
+  /** The watermark used last, offered for the next document. */
+  watermark: WatermarkOptions;
   imageFit: ImageFit;
   thumbSize: number;
   sidebarOpen: boolean;
@@ -339,8 +368,15 @@ export interface State {
   newDoc(kind: Doc['kind'], name: string, pages: PageRef[]): void;
   closeDoc(id: string): void;
   activate(id: string): void;
+  /** Show a file beside the active one, or on `side` when already split. */
+  openSplit(id: string, side?: SplitSide): void;
+  swapSplit(): void;
+  closeSplit(): void;
+  setSplitRatio(ratio: number): void;
+  setPaneZoom(id: string, zoom: number): void;
   setView(view: View, readIndex?: number): void;
-  setReadIndex(i: number): void;
+  /** On the active document, or on `docId` (the other side of a split screen). */
+  setReadIndex(i: number, docId?: string): void;
   setDocFile(id: string, path: string, name: string): void;
   confirmOverwrite(id: string): void;
 
@@ -358,8 +394,8 @@ export interface State {
   selectMark(sel: MarkSelection | null): void;
   /** Change the selected mark. */
   updateMark(update: (mark: Annotation) => Annotation, merge?: string): void;
-  /** Move the selected mark to another page, at new coordinates. */
-  moveMark(toPageId: string, points: number[], merge: string): void;
+  /** Move the selected mark to another page, at new coordinates; `toDocId` if it's in the other split-screen file. */
+  moveMark(toPageId: string, points: number[], merge: string, toDocId?: string): void;
   setRulers(on: boolean): void;
   setGuides(pageId: string, update: (g: Guides) => Guides): void;
   setImageMargin(margin: number): void;
@@ -392,6 +428,7 @@ export interface State {
 
   /** Turn page numbers on (with options) or off for a document. */
   setDocNumbers(docId: string, opts: PageNumberOptions | null): void;
+  setDocWatermark(docId: string, opts: WatermarkOptions | null): void;
   setImageFit(fit: ImageFit): void;
   setThumbSize(px: number): void;
   stepThumbSize(direction: 1 | -1): void;
@@ -440,7 +477,18 @@ export const useStore = create<State>()((set, get) => {
     if ([...sel].some((id) => !live.has(id))) set({ selected: new Set([...sel].filter((id) => live.has(id))) });
   };
 
-  const addDoc = (doc: Doc) => set({ docs: [...get().docs, doc], activeId: doc.id, selected: new Set(), anchor: null });
+  const addDoc = (doc: Doc) => {
+    const { split, activeId } = get();
+    set({ docs: [...get().docs, doc], activeId: doc.id, selected: new Set(), anchor: null, split: replaced(split, activeId, doc.id), fit: split ? 'page' : get().fit });
+    if (split) toReader(doc.id);
+  };
+  /** The split screen with a document on the side `old` was on. */
+  const replaced = (split: SplitScreen | null, old: string | null, id: string): SplitScreen | null => {
+    if (!split) return null;
+    return split.left === old ? { ...split, left: id } : { ...split, right: id };
+  };
+  /** Both sides of a split screen are readers. */
+  const toReader = (id: string) => updateDoc(id, (d) => (d.view === 'read' || d.pages.length === 0 ? d : { ...d, view: 'read' }));
 
   return {
     sources: new Map(),
@@ -464,6 +512,9 @@ export const useStore = create<State>()((set, get) => {
     zoom: 1,
     fit: 'page',
     markSel: null,
+    split: null,
+    paneViews: {},
+    tabDrag: null,
     rulers: savedRulers(),
     snap: null,
     markDrag: null,
@@ -472,6 +523,7 @@ export const useStore = create<State>()((set, get) => {
     textStyle: savedTextStyle(),
 
     pageNumbers: DEFAULT_PAGE_NUMBERS,
+    watermark: savedWatermark(),
     imageFit: 'a4',
     thumbSize: 168,
     sidebarOpen: window.innerWidth >= 900,
@@ -536,8 +588,11 @@ export const useStore = create<State>()((set, get) => {
       const i = docs.findIndex((d) => d.id === id);
       if (i === -1) return;
       const rest = docs.filter((d) => d.id !== id);
-      const nextActive = activeId === id ? (rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
-      set({ docs: rest, activeId: nextActive, ...(activeId === id ? { selected: new Set(), anchor: null } : {}) });
+      const { split } = get();
+      const inSplit = split?.left === id || split?.right === id;
+      const other = inSplit ? (split.left === id ? split.right : split.left) : null;
+      const nextActive = activeId === id ? (other ?? rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
+      set({ docs: rest, activeId: nextActive, ...(activeId === id ? { selected: new Set(), anchor: null } : {}), ...(inSplit ? { split: null, paneViews: {} } : {}) });
     },
 
     moveDoc(id, beforeId) {
@@ -553,12 +608,65 @@ export const useStore = create<State>()((set, get) => {
     setProtection: (docId, protection) => updateDoc(docId, (d) => ({ ...d, protection, dirty: true })),
 
     activate(id) {
-      if (get().activeId === id) return;
+      const { activeId, split, zoom, fit, paneViews } = get();
+      if (activeId === id) return;
       get().selectMark(null);
-      set({ activeId: id, selected: new Set(), anchor: null });
+      if (!split) return set({ activeId: id, selected: new Set(), anchor: null });
+      // In a split screen, a file that isn't showing replaces the active side.
+      const showing = split.left === id || split.right === id;
+      const view = paneViews[id] ?? { zoom, fit: 'page' as Fit };
+      set({
+        activeId: id,
+        selected: new Set(),
+        anchor: null,
+        split: showing ? split : replaced(split, activeId, id),
+        paneViews: activeId ? { ...paneViews, [activeId]: { zoom, fit } } : paneViews,
+        zoom: view.zoom,
+        fit: view.fit,
+      });
+      toReader(id);
+    },
+
+    openSplit(id, side) {
+      const { docs, activeId, split, zoom } = get();
+      if (!activeId || docs.length < 2) return;
+      if (split && side) {
+        const other = side === 'left' ? split.right : split.left;
+        if (id === other) return get().swapSplit();
+        const replacing = side === 'left' ? split.left : split.right;
+        if (id === replacing) return get().activate(id);
+        set({ split: { ...split, [side]: id } });
+        // The replaced file is gone from the screen, so activate() mustn't look for it.
+        if (activeId === replacing) set({ activeId: other, zoom: get().paneViews[other]?.zoom ?? zoom, fit: get().paneViews[other]?.fit ?? 'page' });
+        get().activate(id);
+        return;
+      }
+      if (split) return get().activate(id);
+      const other = id !== activeId ? activeId : docs.find((d) => d.id !== id)!.id;
+      const view = { zoom, fit: 'page' as Fit };
+      set({ split: { left: side === 'left' ? id : other, right: side === 'left' ? other : id, ratio: 0.5 }, paneViews: { [other]: view, [id]: view }, fit: 'page' });
+      toReader(other);
+      toReader(id);
+      get().activate(id);
+    },
+
+    swapSplit() {
+      const { split } = get();
+      if (split) set({ split: { ...split, left: split.right, right: split.left, ratio: 1 - split.ratio } });
+    },
+
+    closeSplit: () => set({ split: null, paneViews: {} }),
+    setSplitRatio(ratio) {
+      const { split } = get();
+      if (split) set({ split: { ...split, ratio } });
+    },
+    setPaneZoom(id, zoom) {
+      const { paneViews } = get();
+      set({ paneViews: { ...paneViews, [id]: { fit: paneViews[id] ? paneViews[id].fit : 'page', zoom } } });
     },
 
     setView(view, readIndex) {
+      if (view === 'pages') get().closeSplit();
       const doc = active();
       if (!doc || (doc.view === view && readIndex === undefined)) return;
       get().selectMark(null);
@@ -572,8 +680,8 @@ export const useStore = create<State>()((set, get) => {
       if (view === 'pages' && doc.view === 'read' && page) set({ glowId: page.id });
     },
 
-    setReadIndex(i) {
-      const doc = active();
+    setReadIndex(i, docId) {
+      const doc = docId ? get().docs.find((d) => d.id === docId) : active();
       if (doc && doc.readIndex !== i) updateDoc(doc.id, (d) => ({ ...d, readIndex: i }));
     },
 
@@ -631,11 +739,21 @@ export const useStore = create<State>()((set, get) => {
       get().setAnnotations(sel.pageId, (list) => list.map((a) => (a.id === sel.id ? update(a) : a)), key);
     },
 
-    moveMark(toPageId, points, merge) {
+    moveMark(toPageId, points, merge, toDocId) {
       const sel = get().markSel;
       const pages = active()?.pages ?? [];
       const mark = pages.find((p) => p.id === sel?.pageId)?.annotations?.find((a) => a.id === sel?.id);
       if (!sel || !mark) return;
+      if (toDocId && toDocId !== get().activeId) {
+        const target = get().docs.find((d) => d.id === toDocId);
+        if (!target) return;
+        // Each file has its own undo history, so this is one step in each.
+        commit(pages.map((p) => (p.id === sel.pageId ? { ...p, annotations: (p.annotations ?? []).filter((a) => a.id !== sel.id) } : p)), get().activeId, merge);
+        commit(target.pages.map((p) => (p.id === toPageId ? { ...p, annotations: [...(p.annotations ?? []), { ...mark, points }] } : p)), toDocId, merge);
+        get().activate(toDocId);
+        set({ markSel: { ...sel, pageId: toPageId } });
+        return;
+      }
       commit(
         pages.map((p) => {
           if (p.id === sel.pageId) return { ...p, annotations: (p.annotations ?? []).filter((a) => a.id !== sel.id) };
@@ -773,6 +891,16 @@ export const useStore = create<State>()((set, get) => {
     setDocNumbers(docId, opts) {
       updateDoc(docId, (d) => ({ ...d, numbers: opts ?? undefined, dirty: true }));
       if (opts) set({ pageNumbers: opts });
+    },
+    setDocWatermark(docId, opts) {
+      updateDoc(docId, (d) => ({ ...d, watermark: opts ?? undefined, dirty: true }));
+      if (!opts) return;
+      set({ watermark: opts });
+      try {
+        localStorage.setItem(WATERMARK_KEY, JSON.stringify(opts));
+      } catch {
+        /* storage unavailable */
+      }
     },
     setImageFit: (imageFit) => set({ imageFit }),
     setThumbSize: (px) => set({ thumbSize: Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, px))) }),

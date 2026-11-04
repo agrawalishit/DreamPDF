@@ -213,7 +213,7 @@ export function CropDialog() {
   return (
     <Dialog
       title="Crop & straighten"
-      width="max-w-5xl"
+      width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
         <>
@@ -239,7 +239,7 @@ export function CropDialog() {
         </>
       }
     >
-      <div className="flex h-[min(72vh,740px)] min-h-[440px] flex-col gap-3">
+      <div className="flex h-[calc(94vh-140px)] min-h-[440px] flex-col gap-3">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           <Segmented<Mode>
             value={mode}

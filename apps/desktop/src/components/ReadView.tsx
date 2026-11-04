@@ -3,12 +3,12 @@ import { createPortal } from 'react-dom';
 import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
 import { wheelZoomFactor } from '../lib/wheelZoom';
 import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
-import { newId, type Annotation, type PageNumberOptions, type PageRef, type Source } from '@dreampdf/engine';
+import { newId, type Annotation, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
 import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
 import { getPage, getPageInfo, peekThumbnail } from '../lib/thumbnails';
 import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
-import { Mark, MarkPath, NumberOverlay, PageSvg, pathD } from './Annotations';
+import { Mark, MarkPath, NumberOverlay, PageSvg, WatermarkOverlay, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
 import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
@@ -33,6 +33,7 @@ const infoKey = (p: PageRef) => `${p.sourceId}:${p.pageIndex}`;
 
 /** A page in the reader, for code following the pointer across pages. */
 export interface PageContext {
+  docId: string;
   pageId: string;
   vp: Viewport;
   /** Screen -> visible page points, not held inside the page. */
@@ -43,10 +44,12 @@ export interface PageContext {
 /** Continuous, Acrobat-style reader for one document, with drawing tools. */
 export function ReadView({ doc }: { doc: Doc }) {
   const sources = useStore((s) => s.sources);
-  const zoom = useStore((s) => s.zoom);
-  const fit = useStore((s) => s.fit);
+  const active = useStore((s) => s.activeId === doc.id);
+  // The other side of a split screen keeps its own zoom.
+  const zoom = useStore((s) => (s.activeId === doc.id || !s.paneViews[doc.id] ? s.zoom : s.paneViews[doc.id]!.zoom));
+  const fit = useStore((s) => (s.activeId === doc.id || !s.paneViews[doc.id] ? s.fit : s.paneViews[doc.id]!.fit));
   const tool = useStore((s) => s.tool);
-  const rulers = useStore((s) => s.rulers);
+  const rulers = useStore((s) => s.rulers) && active;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const pages = doc.pages;
@@ -95,8 +98,8 @@ export function ReadView({ doc }: { doc: Doc }) {
     if (!el || !target) return;
     // Page top sits just below the top edge; the browser clamps the last page to the bottom.
     el.scrollTop = target.offsetTop - GAP;
-    useStore.getState().setReadIndex(i);
-  }, []);
+    useStore.getState().setReadIndex(i, doc.id);
+  }, [doc.id]);
 
   /**
    * Page to (re)align to once layout settles: on open, and after fit-to-page/width.
@@ -133,7 +136,12 @@ export function ReadView({ doc }: { doc: Doc }) {
       const z =
         fit === 'width' || !page ? availW / maxWidth : Math.min(availW / page.width, (el.clientHeight - GAP * 2) / page.height);
       const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
-      if (Math.abs(clamped - useStore.getState().zoom) > 0.001) useStore.setState({ zoom: clamped });
+      const s = useStore.getState();
+      const isActive = s.activeId === doc.id;
+      const now = isActive ? s.zoom : (s.paneViews[doc.id]?.zoom ?? s.zoom);
+      if (Math.abs(clamped - now) <= 0.001) return;
+      if (isActive) useStore.setState({ zoom: clamped });
+      else s.setPaneZoom(doc.id, clamped);
     };
     apply();
     const ro = new ResizeObserver(apply);
@@ -225,7 +233,7 @@ export function ReadView({ doc }: { doc: Doc }) {
           if (p && p.offsetTop <= probe) current = i;
           if (p && p.offsetTop <= el.scrollTop) topIdx = i;
         });
-        useStore.getState().setReadIndex(current);
+        useStore.getState().setReadIndex(current, docId);
         const t = pageEls.current[topIdx];
         if (t) {
           readerPlaces.set(docId, {
@@ -251,18 +259,20 @@ export function ReadView({ doc }: { doc: Doc }) {
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey) return;
       e.preventDefault();
+      useStore.getState().activate(docId);
       const z = useStore.getState().zoom;
       zoomAround(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * wheelZoomFactor(e))), e.clientX, e.clientY);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAround]);
+  }, [zoomAround, docId]);
 
   // ---- keyboard -------------------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       const t = e.target as HTMLElement | null;
+      if (s.activeId !== docId) return;
       if (s.dialog || s.busy || s.drag || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'))) return;
       const el = scrollRef.current;
       if (!el) return;
@@ -303,14 +313,16 @@ export function ReadView({ doc }: { doc: Doc }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goTo, zoomAround, fitTo]);
+  }, [goTo, zoomAround, fitTo, docId]);
 
   // Expose navigation to the toolbar/status bar (page box, zoom buttons).
   useEffect(() => {
-    readerApi.goTo = goTo;
-    readerApi.zoomTo = (z) => zoomAround(z);
-    readerApi.fit = fitTo;
-    readerApi.scroller = () => scrollRef.current;
+    const api: Partial<ReaderApi> = {};
+    apis.set(docId, api);
+    api.goTo = goTo;
+    api.zoomTo = (z) => zoomAround(z);
+    api.fit = fitTo;
+    api.scroller = () => scrollRef.current;
     const contextOf = (i: number): PageContext | null => {
       const el = pageEls.current[i];
       const { pages, sizes } = live.current;
@@ -319,6 +331,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       if (!el || !page || !vp) return null;
       const scale = () => el.getBoundingClientRect().width / vp.width;
       return {
+        docId,
         pageId: page.id,
         vp,
         toVisible: ({ clientX, clientY }) => {
@@ -331,8 +344,8 @@ export function ReadView({ doc }: { doc: Doc }) {
         },
       };
     };
-    readerApi.pageContext = (id) => contextOf(live.current.pages.findIndex((p) => p.id === id));
-    readerApi.pageAt = (_x, y) => {
+    api.pageContext = (id) => contextOf(live.current.pages.findIndex((p) => p.id === id));
+    api.pageAt = (_x, y) => {
       let best = -1;
       let bestGap = Infinity;
       pageEls.current.forEach((el, i) => {
@@ -346,7 +359,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       });
       return best < 0 ? null : contextOf(best);
     };
-    readerApi.viewCenter = (i) => {
+    api.viewCenter = (i) => {
       const box = scrollRef.current?.getBoundingClientRect();
       const r = pageEls.current[i]?.getBoundingClientRect();
       if (!box || !r) return null;
@@ -357,15 +370,9 @@ export function ReadView({ doc }: { doc: Doc }) {
       ];
     };
     return () => {
-      readerApi.viewCenter = undefined;
-      readerApi.scroller = undefined;
-      readerApi.pageContext = undefined;
-      readerApi.pageAt = undefined;
-      readerApi.goTo = undefined;
-      readerApi.zoomTo = undefined;
-      readerApi.fit = undefined;
+      apis.delete(docId);
     };
-  }, [goTo, zoomAround, fitTo]);
+  }, [goTo, zoomAround, fitTo, docId]);
 
   // ---- hand and pointer tools: drag the page to pan --------------------------
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -423,6 +430,7 @@ export function ReadView({ doc }: { doc: Doc }) {
             tool={tool}
             root={scrollRef}
             numbers={doc.numbers}
+            watermark={doc.watermark}
             count={pages.length}
             onMenu={openMenu}
           />
@@ -507,17 +515,34 @@ function PageGap({ at, height }: { at: number; height: number }) {
 }
 
 /** Imperative hooks for the toolbar and status bar while the reader is mounted. */
-export const readerApi: {
-  goTo?: (i: number) => void;
-  zoomTo?: (z: number) => void;
-  fit?: (mode: 'width' | 'page') => void;
+interface ReaderApi {
+  goTo: (i: number) => void;
+  zoomTo: (z: number) => void;
+  fit: (mode: 'width' | 'page') => void;
   /** Middle of what's visible of a page, in visible page points. */
-  viewCenter?: (i: number) => [number, number] | null;
-  scroller?: () => HTMLDivElement | null;
-  pageContext?: (pageId: string) => PageContext | null;
+  viewCenter: (i: number) => [number, number] | null;
+  scroller: () => HTMLDivElement | null;
+  pageContext: (pageId: string) => PageContext | null;
   /** The page at this height on screen, or the nearest one. */
-  pageAt?: (x: number, y: number) => PageContext | null;
-} = {};
+  pageAt: (x: number, y: number) => PageContext | null;
+}
+
+/** One per reader on screen, by document: a split screen has two. */
+const apis = new Map<string, Partial<ReaderApi>>();
+
+/** The page at a spot on screen, in whichever reader is there. */
+export function pageUnder(x: number, y: number): PageContext | null {
+  for (const api of apis.values()) {
+    const r = api.scroller?.()?.getBoundingClientRect();
+    if (r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return api.pageAt?.(x, y) ?? null;
+  }
+  return null;
+}
+
+/** The active document's reader. */
+export const readerApi = new Proxy({} as Partial<ReaderApi>, {
+  get: (_, key) => apis.get(useStore.getState().activeId ?? '')?.[key as keyof ReaderApi],
+});
 
 
 interface PageProps {
@@ -530,6 +555,7 @@ interface PageProps {
   tool: Tool;
   root: React.RefObject<HTMLDivElement | null>;
   numbers?: PageNumberOptions;
+  watermark?: WatermarkOptions;
   count: number;
   onMenu: (e: RMouseEvent, index: number) => void;
 }
@@ -539,7 +565,7 @@ const HOVER_COLOR = '#8b3dff';
 const DEFAULT_BOX = { width: 200, height: 70 };
 const MIN_DRAG_PX = 8;
 
-const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zoom, tool, root, numbers, count, onMenu }: PageProps) {
+const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zoom, tool, root, numbers, watermark, count, onMenu }: PageProps) {
   const rotation = totalRotation(info, page.rotation);
   const vp = viewport(info, rotation);
   const width = vp.width * zoom;
@@ -614,6 +640,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
       <div ref={canvasHost} className="absolute inset-0" />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
+      {watermark && <WatermarkOverlay opts={watermark} width={vp.width} height={vp.height} />}
       <PageGap at={index + 1} height={GAP} />
     </div>
   );

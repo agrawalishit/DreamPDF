@@ -63,7 +63,7 @@ export function LockDialog() {
   return (
     <Dialog
       title="Lock with a password"
-      width="max-w-md"
+      width="max-w-2xl"
       onClose={close}
       footer={
         <>
@@ -155,7 +155,7 @@ export function UnlockDialog() {
   return (
     <Dialog
       title="Remove password"
-      width="max-w-md"
+      width="max-w-2xl"
       onClose={close}
       footer={
         locked && doc ? (

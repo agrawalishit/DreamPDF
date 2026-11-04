@@ -190,6 +190,7 @@ export function PreviewPanel({ width }: { width: number }) {
               page={page}
               size={image}
               numbers={doc.numbers && { opts: doc.numbers, index: i, count: pages.length }}
+              watermark={doc.watermark}
               className="anim-fade"
             />
           ) : (
@@ -284,6 +285,7 @@ export function PreviewPanel({ width }: { width: number }) {
             <Row label="Made with">{meta.producer ?? meta.creator}</Row>
             <Row label="PDF version">{meta.version}</Row>
             <Row label="Numbers">{doc.numbers ? 'Added on save' : undefined}</Row>
+            <Row label="Watermark">{doc.watermark ? 'Added on save' : undefined}</Row>
             <Row label="Security">{doc.protection ? 'Password-protected (kept on save)' : undefined}</Row>
           </dl>
         )}

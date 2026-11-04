@@ -13,6 +13,7 @@ import {
   CompressIcon,
   CropIcon,
   DownloadIcon,
+  DropletIcon,
   ExtractIcon,
   FilesIcon,
   FolderIcon,
@@ -119,6 +120,7 @@ export function TopBar() {
   const hasPages = (doc?.pages.length ?? 0) > 0;
   const selectedCount = selected.size;
   const numbersOn = !!doc?.numbers;
+  const watermarkOn = !!doc?.watermark;
   const inPages = doc?.view !== 'read';
   const targetState = useActionTargets();
   const targets = inPages ? actionTargets(targetState) : new Set<string>();
@@ -222,6 +224,12 @@ export function TopBar() {
       disabled: !hasPages,
       onSelect: () => setDialog('pageNumbers'),
     },
+    {
+      label: watermarkOn ? 'Watermark (on)…' : 'Watermark…',
+      icon: <DropletIcon width={15} className="text-cyan-500" />,
+      disabled: !hasPages,
+      onSelect: () => setDialog('watermark'),
+    },
     'sep',
     { label: 'Lock with password…', icon: <LockIcon width={15} className="text-indigo-500" />, disabled: !hasPages, onSelect: () => setDialog('lock') },
     { label: 'Remove password…', icon: <UnlockIcon width={15} className="text-indigo-500" />, onSelect: () => setDialog('unlock') },
@@ -300,6 +308,12 @@ export function TopBar() {
           <Button pressed onClick={() => setDialog('pageNumbers')} title="Page numbers are added when you save">
             <HashIcon width={15} height={15} />
             <span className="@max-[86rem]:hidden">Numbers on</span>
+          </Button>
+        )}
+        {watermarkOn && (
+          <Button pressed onClick={() => setDialog('watermark')} title="The watermark is added when you save">
+            <DropletIcon width={15} height={15} />
+            <span className="@max-[86rem]:hidden">Watermark on</span>
           </Button>
         )}
 

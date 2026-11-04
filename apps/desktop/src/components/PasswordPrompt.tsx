@@ -70,7 +70,7 @@ export function PasswordPrompt() {
   return (
     <Dialog
       title="Password required"
-      width="max-w-md"
+      width="max-w-xl"
       onClose={() => finish(null)}
       footer={
         <>

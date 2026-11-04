@@ -62,6 +62,7 @@ function RailItem({
 }) {
   const source = useStore((s) => s.sources.get(page.sourceId));
   const numbers = useStore((s) => s.docs.find((d) => d.id === s.activeId)?.numbers);
+  const watermark = useStore((s) => s.docs.find((d) => d.id === s.activeId)?.watermark);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: page.id,
     transition: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
@@ -88,7 +89,7 @@ function RailItem({
         )}
       >
         <div className={cx('relative rounded-md transition-shadow duration-150', current && 'ring-2 ring-accent-500')}>
-          <Thumb source={source} page={page} size={size} height={page.rotation % 180 ? size : Math.round(size * 1.42)} numbers={numbers && { opts: numbers, index, count }} />
+          <Thumb source={source} page={page} size={size} watermark={watermark} height={page.rotation % 180 ? size : Math.round(size * 1.42)} numbers={numbers && { opts: numbers, index, count }} />
           {selected && (
             <span className="anim-in absolute top-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-accent-600 text-white shadow ring-2 ring-white/90 dark:ring-black/40">
               <CheckIcon width={12} height={12} strokeWidth={3} />

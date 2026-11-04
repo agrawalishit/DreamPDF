@@ -200,7 +200,7 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
         ) : n === 0 || (extract && extractCount === 0) ? (
           <p className="px-3 py-3 text-[13px] text-ink-faint">Enter pages to see what will be created.</p>
         ) : (
-          <ul className="max-h-48 divide-y divide-line overflow-y-auto">
+          <ul className="max-h-[50vh] divide-y divide-line overflow-y-auto">
             {result.groups.map((g, i) => (
               <li key={i} className="group flex h-9 items-center gap-2 px-3 text-[13px]">
                 {editing === i ? (

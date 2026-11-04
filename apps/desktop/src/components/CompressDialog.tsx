@@ -155,7 +155,7 @@ export function CompressDialog() {
   return (
     <Dialog
       title="Compress PDF"
-      width="max-w-5xl"
+      width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
         <>
@@ -175,7 +175,7 @@ export function CompressDialog() {
         </>
       }
     >
-      <div className="grid h-[min(68vh,660px)] min-h-[420px] grid-cols-[minmax(240px,300px)_minmax(0,1fr)] gap-4">
+      <div className="grid h-[calc(94vh-140px)] min-h-[420px] grid-cols-[minmax(240px,300px)_minmax(0,1fr)] gap-4">
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
           <div role="radiogroup" aria-label="Compression level" className="space-y-1.5">
             {(Object.keys(PRESETS) as Preset[]).map((k) => {

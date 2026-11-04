@@ -105,7 +105,7 @@ export function ShortcutsDialog() {
   return (
     <Dialog
       title="Keyboard shortcuts"
-      width="max-w-3xl"
+      width="max-w-6xl"
       onClose={() => (capture ? setCapture(null) : setDialog(null))}
       footer={
         <>

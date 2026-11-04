@@ -1,8 +1,9 @@
 import { memo, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
-import type { PageNumberOptions, PageRef, Source } from '@dreampdf/engine';
+import type { PageNumberOptions, PageRef, Source, WatermarkOptions } from '@dreampdf/engine';
 import { totalRotation, viewport } from '../lib/geometry';
 import { getThumbnail, renderWidthFor } from '../lib/thumbnails';
-import { Mark, NumberOverlay, PageSvg, usePageInfo } from './Annotations';
+import { useStore } from '../store';
+import { Mark, NumberOverlay, PageSvg, WatermarkOverlay, usePageInfo } from './Annotations';
 import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
 import { cx } from './ui';
 
@@ -52,6 +53,7 @@ export function Thumb({
   size,
   className,
   numbers,
+  watermark,
   height = size,
 }: {
   source: Source | undefined;
@@ -59,16 +61,17 @@ export function Thumb({
   size: number;
   className?: string;
   numbers?: ThumbNumbers;
+  watermark?: WatermarkOptions;
   /** Box height when it isn't square (the image fits inside size x height). */
   height?: number;
 }) {
   const { ref, url, failed } = useThumbnail(source, page.pageIndex, size);
   const marks = page.annotations ?? [];
   // Only look up page geometry when there is something to draw over the page.
-  const info = usePageInfo(marks.length || numbers ? source : undefined, page.pageIndex);
+  const info = usePageInfo(marks.length || numbers || watermark ? source : undefined, page.pageIndex);
   // Visible (rotated) page box, sized like the rotated thumbnail image.
   let numberBox: { w: number; h: number; vw: number; vh: number } | null = null;
-  if (numbers && info && url) {
+  if ((numbers || watermark) && info && url) {
     const own = viewport(info, info.rotate);
     const k = Math.min((size - 12) / own.width, (height - 12) / own.height);
     const vis = viewport(info, totalRotation(info, page.rotation));
@@ -76,9 +79,10 @@ export function Thumb({
   }
   return (
     <div ref={ref} className={cx('grid place-items-center *:col-start-1 *:row-start-1', className)} style={{ width: size, height }}>
-      {numbers && numberBox && (
+      {numberBox && (
         <div className="pointer-events-none relative z-[1]" style={{ width: numberBox.w, height: numberBox.h }}>
-          <NumberOverlay {...numbers} width={numberBox.vw} height={numberBox.vh} />
+          {numbers && <NumberOverlay {...numbers} width={numberBox.vw} height={numberBox.vh} />}
+          {watermark && <WatermarkOverlay opts={watermark} width={numberBox.vw} height={numberBox.vh} />}
         </div>
       )}
       {url ? (
@@ -136,6 +140,7 @@ interface Props {
 }
 
 export const PageCard = memo(function PageCard(props: Props) {
+  const watermark = useStore((s) => s.docs.find((d) => d.id === s.activeId)?.watermark);
   const { page, index, source, color, size, selected, ghosted, dropSide, numbers, count, glow } = props;
 
   return (
@@ -171,7 +176,7 @@ export const PageCard = memo(function PageCard(props: Props) {
             : 'bg-tile group-hover:bg-tile-hover',
         )}
       >
-        <Thumb source={source} page={page} size={size} numbers={numbers && { opts: numbers, index, count }} />
+        <Thumb source={source} page={page} size={size} watermark={watermark} numbers={numbers && { opts: numbers, index, count }} />
 
         {/* Which file this page came from (merge documents only) */}
         {color && <span className="absolute inset-x-0 bottom-0 h-[3px]" style={{ background: color }} />}

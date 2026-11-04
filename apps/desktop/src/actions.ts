@@ -165,8 +165,8 @@ export async function applyImageFit(fit: ImageFit, margin = useStore.getState().
 /** A PDF of `pages`, with the active document's page numbers (renumbered for this output). */
 export async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
   const { sources, imageFit, imageMargin } = useStore.getState();
-  if (pages.some((p) => p.annotations?.some((a) => a.kind === 'text'))) await textFontsReady;
-  return exportPdf(sources, await bakeImageMarks(pages), { imageFit, imageMargin, pageNumbers: doc?.numbers });
+  if (doc?.watermark || pages.some((p) => p.annotations?.some((a) => a.kind === 'text'))) await textFontsReady;
+  return exportPdf(sources, await bakeImageMarks(pages), { imageFit, imageMargin, pageNumbers: doc?.numbers, watermark: doc?.watermark });
 }
 
 /** The whole document as saved: built, then locked again if it has a password. */

@@ -140,11 +140,46 @@ export interface PageNumberOptions {
   mirror?: boolean;
 }
 
+/** Text across every page, from the bottom-left corner towards the top-right. */
+export interface WatermarkOptions {
+  text: string;
+  /** 0-1. */
+  opacity: number;
+  /** Length of the text as a share of the page's diagonal, 0-1. */
+  scale: number;
+  /** CSS hex colour. */
+  color: string;
+  font: TextFont;
+  /**
+   * Where it sits, 0-1 across the room the page leaves it: 0 is against the left (or top)
+   * margin and 1 the right (or bottom) one, so it stays on the page wherever it's put.
+   */
+  x: number;
+  y: number;
+  /** Degrees anticlockwise, or null for the page's own bottom-left to top-right diagonal. */
+  angle: number | null;
+  /** Repeat it across the whole page; `x` and `y` are ignored. */
+  tile: boolean;
+}
+
+export const DEFAULT_WATERMARK: WatermarkOptions = {
+  text: '',
+  opacity: 0.15,
+  scale: 0.75,
+  color: '#000000',
+  font: 'inter',
+  x: 0.5,
+  y: 0.5,
+  angle: null,
+  tile: false,
+};
+
 export interface ExportOptions {
   imageFit?: ImageFit;
   /** Margin in points for `imageFit: 'a4'`. */
   imageMargin?: number;
   pageNumbers?: PageNumberOptions;
+  watermark?: WatermarkOptions;
 }
 
 export const DEFAULT_PAGE_NUMBERS: PageNumberOptions = {

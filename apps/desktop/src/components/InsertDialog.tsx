@@ -56,7 +56,7 @@ export function InsertDialog() {
   return (
     <Dialog
       title={`Insert pages into "${target.name}"`}
-      width="max-w-3xl"
+      width="max-w-6xl"
       onClose={close}
       footer={
         <>
@@ -92,7 +92,7 @@ export function InsertDialog() {
         />
       </div>
 
-      <div className="flex h-[22rem] overflow-hidden rounded-lg border border-line">
+      <div className="flex h-[64vh] overflow-hidden rounded-lg border border-line">
         <ul className="w-48 shrink-0 overflow-y-auto border-r border-line bg-canvas p-1.5" aria-label="Documents">
           {docs.map((d) => (
             <li key={d.id}>

@@ -19,6 +19,8 @@ import { InsertDialog } from './components/InsertDialog';
 import { MergeDialog } from './components/MergeDialog';
 import { DragGhost, PageGrid } from './components/PageGrid';
 import { PageNumbersDialog } from './components/PageNumbersDialog';
+import { SplitDropPreview, SplitView } from './components/SplitView';
+import { WatermarkDialog } from './components/WatermarkDialog';
 import { PasswordPrompt } from './components/PasswordPrompt';
 import { LockDialog, UnlockDialog } from './components/SecurityDialogs';
 import { insertionIndexAt } from './components/pageDrag';
@@ -284,6 +286,7 @@ function ViewPane({ view, children }: { view: 'pages' | 'read'; children: React.
 
 export function App() {
   const doc = useActiveDoc();
+  const split = useStore((s) => !!s.split);
   const previewOpen = useStore((s) => s.previewOpen);
   const railOpen = useStore((s) => s.railOpen);
   const dialog = useStore((s) => s.dialog);
@@ -338,9 +341,11 @@ export function App() {
         <Sidebar />
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card">
           {doc && <DocToolbar doc={doc} />}
-          <div className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
+          <div data-split-drop className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
             {!doc ? (
               <EmptyState dragging={dragging} />
+            ) : split ? (
+              <SplitView />
             ) : doc.view === 'read' && doc.pages.length > 0 ? (
               <ViewPane key={`read-${doc.id}`} view="read">
                 <ReadView doc={doc} />
@@ -352,6 +357,7 @@ export function App() {
               </ViewPane>
             )}
             {doc && dragging && <DropOverlay />}
+            <SplitDropPreview />
           </div>
           {doc && <StatusBar />}
         </main>
@@ -362,6 +368,7 @@ export function App() {
       {dialog === 'split' && <SplitDialog />}
       {dialog === 'extract' && <SplitDialog extract />}
       {dialog === 'pageNumbers' && <PageNumbersDialog />}
+      {dialog === 'watermark' && <WatermarkDialog />}
       {dialog === 'settings' && <SettingsDialog />}
       {dialog === 'shortcuts' && <ShortcutsDialog />}
       {dialog === 'merge' && <MergeDialog />}

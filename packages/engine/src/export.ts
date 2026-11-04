@@ -22,9 +22,10 @@ import {
   type PageNumberOptions,
   type PageRef,
   type Source,
+  type WatermarkOptions,
 } from './types';
 import { ExportError, PasswordError } from './errors';
-import { boxFrame, embedTextFont, layoutTextBox, type FontId } from './textbox';
+import { boxFrame, embedTextFont, layoutTextBox, layoutWatermark, type FontId } from './textbox';
 
 /** A4 in points. */
 const A4: [number, number] = [595.28, 841.89];
@@ -130,6 +131,7 @@ export async function exportPdf(
   }
 
   if (options.pageNumbers) await stampPageNumbers(out, options.pageNumbers);
+  if (options.watermark) for (const page of out.getPages()) await stampWatermark(page, options.watermark, textFont);
 
   return out.save();
 }
@@ -337,6 +339,45 @@ async function stampPageNumbers(doc: PDFDocument, opts: PageNumberOptions): Prom
   });
 }
 
+/** The page as seen (after /Rotate): its size, and how points on it map to the page itself. */
+function visibleSpace(page: PDFPage) {
+  // The visible area is the crop box (unrotated), which needn't start at 0,0.
+  const { x: X0, y: Y0, width: W, height: H } = page.getCropBox();
+  const rot = ((page.getRotation().angle % 360) + 360) % 360;
+  const sideways = rot === 90 || rot === 270;
+  return {
+    rot,
+    width: sideways ? H : W,
+    height: sideways ? W : H,
+    /** Visible (x, y up) -> unrotated page coordinates; text is rotated by `rot` to match. */
+    toPage(vx: number, vy: number) {
+      let x = vx;
+      let y = vy;
+      if (rot === 90) [x, y] = [W - vy, vx];
+      else if (rot === 180) [x, y] = [W - vx, H - vy];
+      else if (rot === 270) [x, y] = [vy, H - vx];
+      return { x: X0 + x, y: Y0 + y };
+    },
+  };
+}
+
+/** The watermark across a page, drawn over everything. Placed in visible space, like numbers. */
+async function stampWatermark(page: PDFPage, opts: WatermarkOptions, font: (id: FontId) => Promise<PDFFont>): Promise<void> {
+  const space = visibleSpace(page);
+  const layout = layoutWatermark(opts, space.width, space.height);
+  if (!layout) return;
+  const [cos, sin] = [Math.cos(layout.angle), Math.sin(layout.angle)];
+  const rotate = degrees(space.rot + (layout.angle * 180) / Math.PI);
+  for (const [cx, cy] of layout.centers) {
+    for (const run of layout.runs) {
+      if (!run.text.trim()) continue;
+      const vx = cx + cos * run.x + sin * layout.baseline;
+      const vy = space.height - cy + sin * run.x - cos * layout.baseline;
+      page.drawText(run.text, { ...space.toPage(vx, vy), size: layout.size, font: await font(run.font), color: hexToRgb(opts.color), opacity: opts.opacity, rotate });
+    }
+  }
+}
+
 /**
  * Draw text at a position defined in *visible* space (as the user sees the page, after
  * its /Rotate), so numbers stay at the bottom/top even on rotated pages.
@@ -348,11 +389,7 @@ function drawVisibleText(
   opts: PageNumberOptions,
   color: ReturnType<typeof rgb>,
 ): void {
-  // The visible area is the crop box (unrotated), which needn't start at 0,0.
-  const { x: X0, y: Y0, width: W, height: H } = page.getCropBox();
-  const rot = ((page.getRotation().angle % 360) + 360) % 360;
-  const vw = rot === 90 || rot === 270 ? H : W;
-  const vh = rot === 90 || rot === 270 ? W : H;
+  const { rot, width: vw, height: vh, toPage } = visibleSpace(page);
 
   const tw = font.widthOfTextAtSize(text, opts.fontSize);
   const [vertical, horizontal] = opts.position.split('-') as ['top' | 'bottom', 'left' | 'center' | 'right'];
@@ -360,12 +397,5 @@ function drawVisibleText(
     horizontal === 'left' ? opts.margin : horizontal === 'right' ? vw - opts.margin - tw : (vw - tw) / 2;
   const vy = vertical === 'bottom' ? opts.margin : vh - opts.margin - opts.fontSize;
 
-  // visible (vx, vy) -> unrotated page coordinates; the text is rotated to match
-  let x = vx;
-  let y = vy;
-  if (rot === 90) [x, y] = [W - vy, vx];
-  else if (rot === 180) [x, y] = [W - vx, H - vy];
-  else if (rot === 270) [x, y] = [vy, H - vx];
-
-  page.drawText(text, { x: X0 + x, y: Y0 + y, size: opts.fontSize, font, color, rotate: degrees(rot) });
+  page.drawText(text, { ...toPage(vx, vy), size: opts.fontSize, font, color, rotate: degrees(rot) });
 }

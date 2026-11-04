@@ -132,7 +132,7 @@ export function EnhanceDialog() {
   return (
     <Dialog
       title="Enhance for print"
-      width="max-w-5xl"
+      width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
         <>
@@ -155,7 +155,7 @@ export function EnhanceDialog() {
         </>
       }
     >
-      <div className="grid h-[min(70vh,700px)] min-h-[440px] grid-cols-[minmax(240px,290px)_minmax(0,1fr)] gap-4">
+      <div className="grid h-[calc(94vh-140px)] min-h-[440px] grid-cols-[minmax(240px,290px)_minmax(0,1fr)] gap-4">
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
           <div>
             <span className={labelClass}>Colour</span>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from '@dnd-kit/core';
+import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { loadBookmarks, openBookmark, pickAndOpen, toggleBookmark } from '../actions';
@@ -8,7 +8,8 @@ import { confirmAction } from '../lib/confirm';
 import { fileAccess, type Bookmark } from '../lib/fileAccess';
 import { dirName, formatBytes } from '../lib/format';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
-import { BookmarkIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
+import { canSplitWith, splitSideAt } from './SplitView';
+import { BookmarkIcon, ColumnsIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
 import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss, type MenuItem } from './ui';
 
@@ -29,6 +30,8 @@ async function closeDoc(doc: Doc) {
 
 function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   const activate = useStore((s) => s.activate);
+  const split = useStore((s) => !!s.split);
+  const side = useStore((s) => (s.split?.left === doc.id ? 'left' : s.split?.right === doc.id ? 'right' : null));
   const dropTarget = useStore((s) => s.drag !== null && s.drag.overDocId === doc.id && s.drag.fromDocId !== doc.id);
   const first = doc.pages[0];
   const source = useStore((s) => (first ? s.sources.get(first.sourceId) : undefined));
@@ -46,6 +49,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
     transition: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
   });
 
+  const store = useStore.getState();
   const menuItems: (MenuItem | 'sep')[] = [
     ...(canBookmark
       ? [
@@ -57,6 +61,17 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
           'sep' as const,
         ]
       : []),
+    ...(split
+      ? [
+          { label: 'Show on the left', icon: <ColumnsIcon width={15} />, onSelect: () => store.openSplit(doc.id, 'left') },
+          { label: 'Show on the right', icon: <ColumnsIcon width={15} />, onSelect: () => store.openSplit(doc.id, 'right') },
+          { label: 'Close split screen', icon: <XIcon width={15} />, onSelect: store.closeSplit },
+          'sep' as const,
+        ]
+      : [
+          { label: 'Open in split screen', icon: <ColumnsIcon width={15} />, disabled: store.docs.length < 2, onSelect: () => store.openSplit(doc.id) },
+          'sep' as const,
+        ]),
     { label: 'Close', icon: <XIcon width={15} />, shortcut: 'Middle-click', onSelect: () => closeDoc(doc) },
     {
       label: 'Close other files',
@@ -120,6 +135,11 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
         <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-14 group-hover:pr-14">
           <span className={cx('flex items-center gap-1 text-[13px] text-ink', active && 'font-semibold')}>
             <MiddleTruncate text={doc.name} title={doc.path ?? doc.name} />
+            {side && (
+              <span title={`In split screen, on the ${side}`} className="shrink-0 rounded bg-accent-500/14 px-1 text-xs font-medium text-accent-600 dark:text-accent-300">
+                {side === 'left' ? 'L' : 'R'}
+              </span>
+            )}
             {doc.protection && (
               <LockIcon width={11} height={11} className="shrink-0 text-indigo-500 dark:text-indigo-400" aria-label="Password-protected" />
             )}
@@ -290,7 +310,23 @@ export function Sidebar() {
   const files = docs.filter((d) => d.kind === 'file');
   const merges = docs.filter((d) => d.kind === 'merge');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  // dnd-kit's own positions are held to the list's axis, so follow the real pointer.
+  const stopFollowing = useRef<(() => void) | null>(null);
+  const onDragStart = (e: DragStartEvent) => {
+    const docId = String(e.active.id);
+    const move = (ev: globalThis.PointerEvent) => useStore.setState({ tabDrag: { docId, x: ev.clientX, y: ev.clientY } });
+    window.addEventListener('pointermove', move);
+    stopFollowing.current = () => {
+      window.removeEventListener('pointermove', move);
+      useStore.setState({ tabDrag: null });
+    };
+  };
   const onDragEnd = (e: DragEndEvent) => {
+    const drop = useStore.getState().tabDrag;
+    stopFollowing.current?.();
+    // Let go over the main area: open it beside the current file, on that side.
+    const side = drop && canSplitWith(drop.docId) ? splitSideAt(drop.x, drop.y) : null;
+    if (side) return useStore.getState().openSplit(String(e.active.id), side);
     const over = e.over?.id;
     if (!over || over === e.active.id) return;
     const all = useStore.getState().docs;
@@ -336,7 +372,7 @@ export function Sidebar() {
       <h2 className="flex h-8 items-center px-4 text-xs font-semibold text-ink-muted">
         {title} <span className="ml-1.5 font-medium tabular-nums">{list.length}</span>
       </h2>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={onDragEnd}>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => stopFollowing.current?.()}>
         <SortableContext items={list.map((d) => d.id)} strategy={verticalListSortingStrategy}>
           <ul role="tablist" aria-label={title} className="space-y-0.5 px-1.5">
             {list.map((d) => (

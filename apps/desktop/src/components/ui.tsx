@@ -200,7 +200,7 @@ export function Dialog({
   onClose,
   children,
   footer,
-  width = 'max-w-lg',
+  width = 'max-w-3xl',
 }: {
   title: string;
   onClose: () => void;
@@ -224,7 +224,7 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          'anim-pop flex max-h-[90vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-2xl shadow-black/30',
+          'anim-pop flex max-h-[94vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-2xl shadow-black/30',
           width,
         )}
       >
