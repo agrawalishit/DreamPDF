@@ -1,4 +1,4 @@
-import { newId, textBoxSizeFor, type Annotation, type TextContent } from '@dreampdf/engine';
+import { newId, textBoxHeightFor, type Annotation, type TextContent } from '@dreampdf/engine';
 import { insertFiles, openFiles } from '../actions';
 import { boxPoints } from '../components/MarkEditor';
 import { readerApi } from '../components/ReadView';
@@ -54,7 +54,7 @@ async function pasteText(doc: Doc, text: string) {
   const content: TextContent = { text, font, align, size: TEXT_SIZE, bg: null, bgOpacity: 0 };
   const width = Math.min(TEXT_WIDTH, vp.width * TEXT_MAX_WIDTH_SHARE);
   // Beyond the tallest allowed it stays that tall and the text shrinks to fit.
-  const height = Math.min(textBoxSizeFor(content, width).height, vp.height * TEXT_MAX_HEIGHT_SHARE);
+  const height = Math.min(textBoxHeightFor(content, width), vp.height * TEXT_MAX_HEIGHT_SHARE);
   place(page.id, { id: newId('a'), kind: 'text', color, width: 0, points: centred(vp, cx, cy, width, height), text: content });
 }
 

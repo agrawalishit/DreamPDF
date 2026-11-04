@@ -108,12 +108,14 @@ export interface TextStyle {
 }
 
 export const TEXT_BG_OPACITY = 0.75;
-const TEXT_STYLE_DEFAULTS: TextStyle = { font: 'inter', align: 'left', color: '#111827', size: 18, bgOpacity: TEXT_BG_OPACITY };
+const TEXT_STYLE_DEFAULTS: TextStyle = { font: 'inter', align: 'left', color: '#000000', size: 18, bgOpacity: TEXT_BG_OPACITY };
 
 const TEXT_STYLE_KEY = 'dreampdf.textStyle';
 const savedTextStyle = (): TextStyle => {
   try {
-    return { ...TEXT_STYLE_DEFAULTS, ...JSON.parse(localStorage.getItem(TEXT_STYLE_KEY) ?? '{}') };
+    const saved = { ...TEXT_STYLE_DEFAULTS, ...JSON.parse(localStorage.getItem(TEXT_STYLE_KEY) ?? '{}') };
+    // The old default was saved along with every other text setting.
+    return saved.color === '#111827' ? { ...saved, color: TEXT_STYLE_DEFAULTS.color } : saved;
   } catch {
     return TEXT_STYLE_DEFAULTS;
   }

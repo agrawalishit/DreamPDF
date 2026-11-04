@@ -3,7 +3,7 @@ import { PDFDocument, degrees } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { exportPdf } from './export';
-import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, layoutTextBox, registerTextFonts, textBoxSizeFor, type FontId } from './textbox';
+import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, layoutTextBox, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
 import type { Annotation, PageRef, Source, TextContent } from './types';
 import { pagesOfSource } from './workspace';
 
@@ -56,19 +56,26 @@ describe('text box fitting', () => {
 
   it('works out the box a size needs, and never shrinks one', () => {
     const c = content('The quick brown fox jumps over the lazy dog, twice over.', { size: 40 });
-    const grown = textBoxSizeFor(c, 200, 50);
-    expect(grown.width).toBe(200);
-    expect(grown.height).toBeGreaterThan(50);
-    expect(layoutTextBox(c, grown.width, grown.height).size).toBe(40);
-    expect(textBoxSizeFor(content('Hi'), 200, 300)).toEqual({ width: 200, height: 300 });
+    const height = textBoxHeightFor(c, 200, 50);
+    expect(height).toBeGreaterThan(50);
+    expect(layoutTextBox(c, 200, height).size).toBe(40);
+    expect(textBoxHeightFor(content('Hi'), 200, 300)).toBe(300);
   });
 
-  it('widens the box for a word that would not fit', () => {
+  it('breaks a long word onto new lines before it shrinks', () => {
+    const word = content('b'.repeat(120));
+    const roomy = layoutTextBox(word, 400, 200);
+    expect(roomy.size).toBe(18);
+    expect(roomy.lines.length).toBeGreaterThan(1);
+    expect(textOf(roomy).replaceAll('|', '')).toBe(word.text);
+    expect(layoutTextBox(word, 400, 30).size).toBeLessThan(18);
+  });
+
+  it('grows a box for a long word by height alone', () => {
     const c = content('Electroencephalogram', { size: 40 });
-    const { width, height } = textBoxSizeFor(c, 100, 30);
-    expect(width).toBeGreaterThan(100);
-    expect(layoutTextBox(c, width, height).lines).toHaveLength(1);
-    expect(layoutTextBox(c, width, height).size).toBe(40);
+    const height = textBoxHeightFor(c, 100, 30);
+    expect(height).toBeGreaterThan(30);
+    expect(layoutTextBox(c, 100, height).size).toBe(40);
   });
 
   it('gets smaller as text is added, and never outgrows the box', () => {
@@ -90,14 +97,6 @@ describe('text box fitting', () => {
 
   it('stops growing at the largest size', () => {
     expect(layoutTextBox(content('Hi', { size: 999 }), 500, 300).size).toBe(TEXT_MAX_SIZE);
-  });
-
-  it('shrinks rather than splitting a word, until it cannot', () => {
-    const fitted = layoutTextBox(content('Electroencephalogram', { size: 40 }), 120, 200);
-    expect(fitted.lines).toHaveLength(1);
-    const tiny = layoutTextBox(content('Electroencephalogram'), 20, 200);
-    expect(tiny.size).toBe(TEXT_MIN_SIZE);
-    expect(tiny.lines.length).toBeGreaterThan(1);
   });
 
   it('keeps line breaks and aligns lines', () => {

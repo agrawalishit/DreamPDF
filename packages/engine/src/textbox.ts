@@ -4,8 +4,8 @@ import { ExportError } from './errors';
 import type { TextAlign, TextContent, TextFont } from './types';
 
 /**
- * Text boxes: text wraps at its chosen size, and only goes smaller once it has filled the
- * box. Layout lives here so the screen and the exported PDF wrap and size the text identically. Both
+ * Text boxes: text wraps at its chosen size, breaking a word too long for a line, and only
+ * goes smaller once it has filled the box's height. Layout lives here so the screen and the exported PDF wrap and size the text identically. Both
  * use the bundled fonts (`packages/engine/fonts`): the app loads their bytes and registers
  * them, which keeps the engine free of files and URLs.
  */
@@ -168,10 +168,8 @@ export function layoutTextBox(c: TextForLayout, width: number, height: number): 
   const innerW = Math.max(1, width - 2 * pad);
   const innerH = Math.max(1, height - 2 * pad);
   const paragraphs = paragraphsOf(c.text).map((p) => tokenize(p, c.font));
-  const longest = Math.max(0, ...paragraphs.flat().filter((t) => !t.space).map((t) => t.width));
 
-  const fits = (size: number) =>
-    longest * size <= innerW && wrap(paragraphs, innerW / size).length * TEXT_LINE_HEIGHT * size <= innerH;
+  const fits = (size: number) => wrap(paragraphs, innerW / size).length * TEXT_LINE_HEIGHT * size <= innerH;
 
   const wanted = Math.min(TEXT_MAX_SIZE, Math.max(TEXT_MIN_SIZE, c.size));
   let size = TEXT_MIN_SIZE;
@@ -215,16 +213,14 @@ export function layoutTextBox(c: TextForLayout, width: number, height: number): 
 const widePadding = (width: number) => Math.min(4, width / 8);
 
 /**
- * The smallest size of box, no smaller than `width` x `height`, that shows `c` at its chosen
- * size. A little spare height keeps rounded coordinates from tipping it over the edge.
+ * The height a box of this width needs to show `c` at its chosen size, and never less than
+ * `height`. A little spare keeps rounded coordinates from tipping it over the edge.
  */
-export function textBoxSizeFor(c: TextForLayout, width: number, height = 0): { width: number; height: number } {
+export function textBoxHeightFor(c: TextForLayout, width: number, height = 0): number {
   const size = Math.min(TEXT_MAX_SIZE, Math.max(TEXT_MIN_SIZE, c.size));
-  const paragraphs = paragraphsOf(c.text).map((p) => tokenize(p, c.font));
-  const longest = Math.max(0, ...paragraphs.flat().filter((t) => !t.space).map((t) => t.width));
-  const w = Math.max(width, Math.ceil(longest * size + 2 * widePadding(width) + 0.5));
-  const lines = wrap(paragraphs, (w - 2 * widePadding(w)) / size).length;
-  return { width: w, height: Math.max(height, Math.ceil(lines * TEXT_LINE_HEIGHT * size + 2 * widePadding(w) + 0.5)) };
+  const pad = widePadding(width);
+  const lines = wrap(paragraphsOf(c.text).map((p) => tokenize(p, c.font)), Math.max(1, width - 2 * pad) / size).length;
+  return Math.max(height, Math.ceil(lines * TEXT_LINE_HEIGHT * size + 2 * pad + 0.5));
 }
 
 function alignedX(align: TextAlign, pad: number, innerW: number, lineWidth: number): number {

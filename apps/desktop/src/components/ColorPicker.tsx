@@ -4,7 +4,7 @@ import { ChevronDownIcon } from './icons';
 import { cx, useDismiss } from './ui';
 
 const INK = [
-  '#111827', '#4b5563', '#9ca3af', '#7f1d1d', '#e11d48', '#ef4444',
+  '#000000', '#4b5563', '#9ca3af', '#7f1d1d', '#e11d48', '#ef4444',
   '#f97316', '#f59e0b', '#ca8a04', '#65a30d', '#16a34a', '#059669',
   '#0d9488', '#0891b2', '#2563eb', '#4f46e5', '#7c3aed', '#c026d3',
 ];

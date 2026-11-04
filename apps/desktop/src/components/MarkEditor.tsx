@@ -9,7 +9,7 @@ import {
   boxFrame,
   layoutTextBox,
   newId,
-  textBoxSizeFor,
+  textBoxHeightFor,
   textPadding,
   type Annotation,
   type MarkOutline,
@@ -714,8 +714,8 @@ function FontSize({ mark, c }: { mark: Annotation; c: TextContent }) {
   const set = (value: number) => {
     const size = Math.min(TEXT_MAX_SIZE, Math.max(TEXT_MIN_SIZE, value));
     const next = { ...c, size };
-    const { width, height } = textBoxSizeFor(next, f.width, f.height);
-    const points = [f.x, f.y, f.x + f.ux * width, f.y + f.uy * width, f.x + f.vx * height, f.y + f.vy * height].map(round);
+    const height = textBoxHeightFor(next, f.width, f.height);
+    const points = [f.x, f.y, f.x + f.ux * f.width, f.y + f.uy * f.width, f.x + f.vx * height, f.y + f.vy * height].map(round);
     s.updateMark((a) => ({ ...a, points, text: { ...a.text!, size } }), `size:${mark.id}`);
     s.setTextStyle({ size });
   };
