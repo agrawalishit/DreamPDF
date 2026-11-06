@@ -29,7 +29,6 @@ import {
   RotateLeftIcon,
   RotateRightIcon,
   SaveIcon,
-  ScanTextIcon,
   ScissorsIcon,
   SettingsIcon,
   SidebarIcon,
@@ -236,8 +235,6 @@ export function TopBar() {
     'sep',
     { label: 'Images to PDF…', icon: <ImageIcon width={15} className="text-pink-500" />, onSelect: () => setDialog('imagesToPdf') },
     { label: 'PDF to images…', icon: <ImageDownIcon width={15} className="text-pink-500" />, disabled: !hasPages, onSelect: () => setDialog('toImages') },
-    'sep',
-    { label: 'OCR (recognise text)', icon: <ScanTextIcon width={15} />, badge: 'Coming soon', disabled: true, onSelect: () => {} },
   ];
 
   return (

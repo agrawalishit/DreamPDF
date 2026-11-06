@@ -14,7 +14,7 @@ export interface Source {
   mime?: 'image/jpeg' | 'image/png';
 }
 
-export type AnnotationKind = 'pen' | 'highlighter' | 'line' | 'text' | 'image';
+export type AnnotationKind = 'pen' | 'highlighter' | 'line' | 'text' | 'image' | 'shape';
 
 export type TextFont = 'inter' | 'condensed' | 'serif' | 'hand' | 'mono';
 export type TextAlign = 'left' | 'center' | 'right';
@@ -30,6 +30,37 @@ export interface TextContent {
   bg: string | null;
   /** 0-1. */
   bgOpacity: number;
+}
+
+export type ShapeType =
+  | 'rectangle'
+  | 'rounded'
+  | 'oval'
+  | 'triangle'
+  | 'rightTriangle'
+  | 'diamond'
+  | 'pentagon'
+  | 'hexagon'
+  | 'arrowRight'
+  | 'arrowLeft'
+  | 'arrowUp'
+  | 'arrowDown'
+  | 'star4'
+  | 'star5'
+  | 'star6'
+  | 'calloutRound'
+  | 'calloutOval'
+  | 'calloutCloud'
+  | 'heart'
+  | 'lightning';
+
+/** A drawn shape. Its outline is the mark's `color` and `width`; width 0 is none. */
+export interface ShapeContent {
+  type: ShapeType;
+  /** Fill colour, or null for none. */
+  fill: string | null;
+  /** 0-1. */
+  fillOpacity: number;
 }
 
 /** A picture placed over a page. The bytes are shared, so undo snapshots stay cheap. */
@@ -67,7 +98,7 @@ export interface MarkOutline {
  * before any /Rotate), so marks rotate with the page and can be drawn straight onto the
  * copied page at export.
  *
- * Text boxes and pictures store three corners (top-left, top-right, bottom-left), so any
+ * Text boxes, pictures and shapes store three corners (top-left, top-right, bottom-left), so any
  * page transform that maps points also maps the box, whatever its angle.
  */
 export interface Annotation {
@@ -85,6 +116,8 @@ export interface Annotation {
   image?: MarkImage;
   /** Text boxes and pictures. */
   outline?: MarkOutline;
+  /** Only on `kind: 'shape'`. */
+  shape?: ShapeContent;
 }
 
 /** One page in the workspace/output order. Pure data, cheap to snapshot for undo. */
@@ -174,12 +207,25 @@ export const DEFAULT_WATERMARK: WatermarkOptions = {
   tile: false,
 };
 
+/** A line of text read from a scanned page. Its baseline runs (x0, y0) to (x1, y1) in PDF user space. */
+export interface HiddenLine {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** In points. */
+  height: number;
+}
+
 export interface ExportOptions {
   imageFit?: ImageFit;
   /** Margin in points for `imageFit: 'a4'`. */
   imageMargin?: number;
   pageNumbers?: PageNumberOptions;
   watermark?: WatermarkOptions;
+  /** Text read from a page, added invisibly so the saved PDF can be searched and copied from. */
+  hiddenText?: (sourceId: string, pageIndex: number) => HiddenLine[] | undefined;
 }
 
 export const DEFAULT_PAGE_NUMBERS: PageNumberOptions = {

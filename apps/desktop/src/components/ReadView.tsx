@@ -1,11 +1,14 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
+import * as pdfjs from 'pdfjs-dist';
 import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
 import { wheelZoomFactor } from '../lib/wheelZoom';
 import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
-import { newId, type Annotation, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
+import { newId, type Annotation, type HiddenLine, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
 import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
+import { isBoxMark } from '../lib/snap';
+import { useOcrLines } from '../lib/ocr';
 import { getPage, getPageInfo, peekThumbnail } from '../lib/thumbnails';
 import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
 import { Mark, MarkPath, NumberOverlay, PageSvg, WatermarkOverlay, pathD } from './Annotations';
@@ -306,6 +309,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       else if (is('toolHand')) s.setTool('hand');
       else if (is('toolPointer')) s.setTool('pointer');
       else if (is('toolText')) s.setTool('text');
+      else if (is('toolShape')) s.setTool('shape');
       else if (is('toolPen')) s.setTool('pen');
       else if (is('toolHighlighter')) s.setTool('highlighter');
       else if (is('toolLine')) s.setTool('line');
@@ -378,6 +382,8 @@ export function ReadView({ doc }: { doc: Doc }) {
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
     if ((tool !== 'hand' && tool !== 'pointer') || e.button !== 0) return;
+    // A press on text selects it; elsewhere the page pans.
+    if (e.target instanceof Element && e.target.closest('.textLayer')) return;
     const el = scrollRef.current!;
     pan.current = { x: e.clientX, y: e.clientY, left: el.scrollLeft, top: el.scrollTop };
     capture(el, e.pointerId);
@@ -391,12 +397,12 @@ export function ReadView({ doc }: { doc: Doc }) {
   };
   const endPan = () => (pan.current = null);
 
-  const [menu, setMenu] = useState<{ x: number; y: number; index: number } | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; index: number; text: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuRef = useDismiss(!!menu, closeMenu);
   const openMenu = useCallback((e: RMouseEvent, index: number) => {
     e.preventDefault();
-    setMenu({ x: e.clientX, y: e.clientY, index });
+    setMenu({ x: e.clientX, y: e.clientY, index, text: window.getSelection()?.toString() ?? '' });
   }, []);
 
   return (
@@ -437,7 +443,7 @@ export function ReadView({ doc }: { doc: Doc }) {
         ))}
       </div>
     </div>
-    {menu && pages[menu.index] && createPortal(<PageMenu doc={doc} index={menu.index} x={menu.x} y={menu.y} menuRef={menuRef} onClose={closeMenu} />, document.body)}
+    {menu && pages[menu.index] && createPortal(<PageMenu doc={doc} index={menu.index} x={menu.x} y={menu.y} text={menu.text} menuRef={menuRef} onClose={closeMenu} />, document.body)}
     </div>
   );
 }
@@ -448,6 +454,7 @@ function PageMenu({
   index,
   x,
   y,
+  text,
   menuRef,
   onClose,
 }: {
@@ -455,6 +462,8 @@ function PageMenu({
   index: number;
   x: number;
   y: number;
+  /** What's selected on the page. */
+  text: string;
   menuRef: React.RefObject<HTMLDivElement | null>;
   onClose: () => void;
 }) {
@@ -471,6 +480,16 @@ function PageMenu({
       <MenuList
         onClose={onClose}
         items={[
+          ...(text
+            ? [
+                {
+                  label: 'Copy text',
+                  icon: <CopyIcon width={15} />,
+                  onSelect: () => void navigator.clipboard.writeText(text).catch(() => s.toast('error', "The text couldn't be copied.")),
+                },
+                'sep' as const,
+              ]
+            : []),
           {
             label: 'Crop & straighten…',
             icon: <CropIcon width={15} />,
@@ -638,6 +657,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
     >
       <Placeholder page={page} info={info} zoom={zoom} />
       <div ref={canvasHost} className="absolute inset-0" />
+      <PageText source={source} pageIndex={page.pageIndex} rotation={rotation} zoom={zoom} visible={visible} selectable={tool === 'pointer'} />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
       {watermark && <WatermarkOverlay opts={watermark} width={vp.width} height={vp.height} />}
@@ -645,6 +665,107 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
     </div>
   );
 });
+
+const measure = document.createElement('canvas').getContext('2d')!;
+
+/** Invisible spans for text read from a scan, each stretched to cover its line. */
+function appendReadLines(host: HTMLElement, lines: HiddenLine[], vp: { convertToViewportPoint(x: number, y: number): number[]; scale: number }) {
+  for (const line of lines) {
+    const [ax = 0, ay = 0] = vp.convertToViewportPoint(line.x0, line.y0);
+    const [bx = 0, by = 0] = vp.convertToViewportPoint(line.x1, line.y1);
+    const size = line.height * vp.scale;
+    const span = document.createElement('span');
+    span.textContent = line.text;
+    span.style.fontFamily = 'sans-serif';
+    measure.font = `${size}px sans-serif`;
+    span.style.left = `${ax}px`;
+    span.style.top = `${ay - size * 0.8}px`;
+    span.style.setProperty('--font-height', `${line.height}px`);
+    span.style.setProperty('--scale-x', String(Math.hypot(bx - ax, by - ay) / Math.max(1, measure.measureText(line.text).width)));
+    span.style.setProperty('--rotate', `${Math.atan2(by - ay, bx - ax)}rad`);
+    const br = document.createElement('br');
+    br.setAttribute('role', 'presentation');
+    host.append(span, br);
+  }
+}
+
+/**
+ * The page's real text, invisible and laid exactly over it, so it can be selected and copied.
+ * It's the text stored in the PDF, or what OCR read from a scan.
+ */
+function PageText({
+  source,
+  pageIndex,
+  rotation,
+  zoom,
+  visible,
+  selectable,
+}: {
+  source: Source | undefined;
+  pageIndex: number;
+  rotation: number;
+  zoom: number;
+  visible: boolean;
+  selectable: boolean;
+}) {
+  const host = useRef<HTMLDivElement>(null);
+  const read = useOcrLines(source?.id, pageIndex);
+  useEffect(() => {
+    const el = host.current;
+    if (!el) return;
+    if (!visible || !source) {
+      el.replaceChildren();
+      return;
+    }
+    let cancelled = false;
+    let layer: pdfjs.TextLayer | null = null;
+    const timer = setTimeout(async () => {
+      try {
+        const pdfPage = await getPage(source, pageIndex);
+        if (cancelled) return;
+        const next = document.createElement('div');
+        next.className = 'textLayer';
+        next.style.setProperty('--total-scale-factor', String(zoom));
+        next.style.setProperty('--scale-round-x', '1px');
+        next.style.setProperty('--scale-round-y', '1px');
+        if (read) {
+          // A scan: lay what was read over the words, the way pdf.js lays real text.
+          appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation }));
+          if (!cancelled) el.replaceChildren(next);
+          return;
+        }
+        layer = new pdfjs.TextLayer({
+          textContentSource: pdfPage.streamTextContent({ includeMarkedContent: true }),
+          container: next,
+          viewport: pdfPage.getViewport({ scale: zoom, rotation }),
+        });
+        await layer.render();
+        if (!cancelled) el.replaceChildren(next);
+      } catch {
+        /* cancelled or failed; the page still reads fine */
+      }
+    }, el.childElementCount ? 140 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      layer?.cancel();
+    };
+  }, [visible, source, pageIndex, rotation, zoom, read]);
+  // While selecting, the blank parts of the text layer count too, or the selection stops
+  // updating as soon as the pointer leaves a word.
+  const startSelecting = (e: RPointerEvent) => {
+    if (e.button !== 0 || !(e.target instanceof Element) || !e.target.closest('.textLayer')) return;
+    document.body.classList.add('selecting-text');
+    const end = () => {
+      document.body.classList.remove('selecting-text');
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  };
+  return <div ref={host} onPointerDown={startSelecting} className={cx('absolute inset-0 overflow-hidden', selectable ? 'page-text' : 'pointer-events-none')} />;
+}
 
 /**
  * The grid's thumbnail (if one was rendered), stretched to the page until the sharp
@@ -676,7 +797,7 @@ function Placeholder({ page, info, zoom }: { page: PageRef; info: PageInfo; zoom
 /** The outline of the mark under the pointer. */
 function HoverOutline({ a }: { a: Annotation }) {
   const look = { fill: 'none', stroke: HOVER_COLOR, strokeWidth: 1.5, vectorEffect: 'non-scaling-stroke', pointerEvents: 'none' } as const;
-  if (a.kind === 'text' || a.kind === 'image') {
+  if (isBoxMark(a)) {
     const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
     return <polygon points={`${x},${y} ${rx},${ry} ${rx + bx - x},${ry + by - y} ${bx},${by}`} {...look} />;
   }
@@ -721,6 +842,7 @@ function DrawLayer({
   const penColor = useStore((s) => s.penColor);
   const highlightColor = useStore((s) => s.highlightColor);
   const strokeWidths = useStore((s) => s.strokeWidths);
+  const shapeStyle = useStore((s) => s.shapeStyle);
   // The live stroke lives in a ref: pointer events can arrive faster than React re-renders.
   const draftRef = useRef<number[] | null>(null);
   const [draft, setDraftState] = useState<number[] | null>(null);
@@ -745,6 +867,8 @@ function DrawLayer({
   const marks = sel?.pending ? [...saved, sel.pending] : saved;
   const selected = sel && marks.find((a) => a.id === sel.id);
   const drawing = tool === 'pen' || tool === 'highlighter' || tool === 'line';
+  /** Tools that drag out a box. */
+  const framing = tool === 'text' || tool === 'shape';
   const vp = viewport(info, rotation);
 
   /** A point on this page in visible points, held inside the page. */
@@ -762,11 +886,11 @@ function DrawLayer({
   const toPdf = (e: { clientX: number; clientY: number }) => toPdfPoint(vp, ...toFreeVisible(e));
 
   const onDown = (e: RPointerEvent<SVGSVGElement>) => {
-    if ((!drawing && tool !== 'text') || e.button !== 0) return;
+    if ((!drawing && !framing) || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     capture(e.currentTarget, e.pointerId);
-    if (tool === 'text') {
+    if (framing) {
       const [x, y] = toVisible(e);
       // The click that closes one box doesn't open another; a drag does.
       setRect({ x0: x, y0: y, x1: x, y1: y, tap: deselectedAt.time !== e.timeStamp });
@@ -778,8 +902,15 @@ function DrawLayer({
 
   const onMove = (e: RPointerEvent<SVGSVGElement>) => {
     if (rectRef.current) {
-      const [x1, y1] = toVisible(e);
-      setRect({ ...rectRef.current, x1, y1 });
+      const r = rectRef.current;
+      let [x1, y1] = toVisible(e);
+      if (tool === 'shape' && e.shiftKey) {
+        // Shift makes it as wide as it is tall, staying on the page.
+        const side = Math.min(Math.max(Math.abs(x1 - r.x0), Math.abs(y1 - r.y0)), x1 < r.x0 ? r.x0 : vp.width - r.x0, y1 < r.y0 ? r.y0 : vp.height - r.y0);
+        x1 = r.x0 + Math.sign(x1 - r.x0 || 1) * side;
+        y1 = r.y0 + Math.sign(y1 - r.y0 || 1) * side;
+      }
+      setRect({ ...r, x1, y1 });
       return;
     }
     const draft = draftRef.current;
@@ -803,8 +934,27 @@ function DrawLayer({
     setDraft([...draft, x, y]);
   };
 
+  /** A shape in the box dragged out so far, to draw and to keep. */
+  const shapeIn = (r: NonNullable<typeof rect>): Annotation => ({
+    id: newId('a'),
+    kind: 'shape',
+    color: shapeStyle.color,
+    width: strokeWidths.shape,
+    points: boxPoints(vp, Math.min(r.x0, r.x1), Math.min(r.y0, r.y1), Math.abs(r.x1 - r.x0), Math.abs(r.y1 - r.y0)),
+    shape: { type: shapeStyle.type, fill: shapeStyle.fill, fillOpacity: shapeStyle.fillOpacity },
+  });
+
   const finishRect = (r: NonNullable<typeof rect>) => {
     setRect(null);
+    if (tool === 'shape') {
+      if (Math.abs(r.x1 - r.x0) * zoom < MIN_DRAG_PX || Math.abs(r.y1 - r.y0) * zoom < MIN_DRAG_PX) return;
+      const shape = shapeIn(r);
+      const s = useStore.getState();
+      s.setAnnotations(page.id, (list) => [...list, shape]);
+      // Selected straight away, so it can be resized before drawing the next.
+      s.selectMark({ pageId: page.id, id: shape.id, editing: false, session: newId('s') });
+      return;
+    }
     let x = Math.min(r.x0, r.x1);
     let y = Math.min(r.y0, r.y1);
     let w = Math.abs(r.x1 - r.x0);
@@ -894,11 +1044,11 @@ function DrawLayer({
         ref={svgRef}
         info={info}
         rotation={rotation}
-        className={cx('absolute inset-0 h-full w-full touch-none', !drawing && tool !== 'text' && 'pointer-events-none')}
+        className={cx('absolute inset-0 h-full w-full touch-none', !drawing && !framing && 'pointer-events-none')}
         style={{
           ...(drawing
             ? { cursor: toolCursor(tool, tool === 'highlighter' ? highlightColor : penColor, strokeWidths[tool as StrokeTool] * zoom) }
-            : tool === 'text'
+            : framing
               ? { cursor: 'crosshair' }
               : undefined),
           overflow: lifted ? 'visible' : undefined,
@@ -915,7 +1065,7 @@ function DrawLayer({
           <Mark key={a.id} a={a} hideText={sel?.editing && a.id === sel.id} />
         ))}
         {reachable.map((a) => {
-          if (a.kind === 'text' || a.kind === 'image') {
+          if (isBoxMark(a)) {
             const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
             return <polygon key={`hit-${a.id}`} points={`${x},${y} ${rx},${ry} ${rx + bx - x},${ry + by - y} ${bx},${by}`} fill="transparent" pointerEvents="all" {...hitProps(a)} />;
           }
@@ -934,13 +1084,14 @@ function DrawLayer({
           );
         })}
         {draftMark && <MarkPath a={draftMark} />}
+        {rect && tool === 'shape' && Math.abs(rect.x1 - rect.x0) > 0 && Math.abs(rect.y1 - rect.y0) > 0 && <Mark a={shapeIn(rect)} />}
         {hovered && <HoverOutline a={hovered} />}
       </PageSvg>
       {guides?.x.map((x, i) => <GuideLine key={`x${i}`} pageId={page.id} axis="x" index={i} at={x * zoom} />)}
       {guides?.y.map((y, i) => <GuideLine key={`y${i}`} pageId={page.id} axis="y" index={i} at={y * zoom} />)}
       {snap?.x.map((x) => <div key={`sx${x}`} className="pointer-events-none absolute inset-y-0 z-30 w-px bg-[#e100e1]" style={{ left: x * zoom }} />)}
       {snap?.y.map((y) => <div key={`sy${y}`} className="pointer-events-none absolute inset-x-0 z-30 h-px bg-[#e100e1]" style={{ top: y * zoom }} />)}
-      {rect && (
+      {rect && tool === 'text' && (
         <div
           className="pointer-events-none absolute border border-dashed border-accent-500"
           style={{

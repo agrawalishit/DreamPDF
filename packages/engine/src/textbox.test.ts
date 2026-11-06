@@ -3,8 +3,9 @@ import { PDFDocument, degrees } from '@cantoo/pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { exportPdf } from './export';
-import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, layoutTextBox, layoutWatermark, placeWatermark, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
+import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, fontText, layoutTextBox, layoutWatermark, placeWatermark, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
 import { DEFAULT_WATERMARK } from './types';
+import { SHAPES, shapePath } from './shapes';
 import type { Annotation, PageRef, Source, TextContent } from './types';
 import { pagesOfSource } from './workspace';
 
@@ -118,6 +119,62 @@ describe('text box fitting', () => {
 
   it('copes with an empty box', () => {
     expect(layoutTextBox(content(''), 100, 30).lines).toHaveLength(1);
+  });
+});
+
+describe('text read from scans', () => {
+  it('goes into the PDF unseen, where it can be found, at the right place', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([400, 500]);
+    const s: Source = { id: 's', kind: 'pdf', name: 's.pdf', bytes: await doc.save(), pageCount: 1 };
+    const line = { text: 'Ohm law states', x0: 50, y0: 300, x1: 250, y1: 300, height: 14 };
+    const out = await exportPdf(new Map([[s.id, s]]), pagesOfSource(s), { hiddenText: () => [line] });
+    const page = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
+    const item = (await page.getTextContent()).items.find((i) => 'str' in i && i.str.includes('Ohm')) as { str: string; transform: number[]; width: number };
+    expect(item.str).toBe('Ohm law states');
+    expect(item.transform[4]).toBeCloseTo(50, 0);
+    expect(item.transform[5]).toBeCloseTo(300, 0);
+    expect(item.width).toBeCloseTo(200, 0);
+    expect((await page.getOperatorList()).fnArray).toContain(pdfjs.OPS.setGState);
+  });
+
+  it('leaves out characters the font lacks', () => {
+    expect(fontText('ab नम', 'inter').text).toBe('ab ');
+  });
+});
+
+describe('shapes', () => {
+  it('has a closed path for every shape, at any size', () => {
+    for (const { id } of SHAPES) {
+      const d = shapePath(id, 120, 80);
+      expect(d.startsWith('M ')).toBe(true);
+      expect(d.endsWith('Z')).toBe(true);
+      expect(d).not.toMatch(/NaN|undefined/);
+    }
+  });
+
+  it('draws fills and outlines into the PDF, at any angle, and nothing for an empty shape', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([400, 500]);
+    const s: Source = { id: 's', kind: 'pdf', name: 's.pdf', bytes: await doc.save(), pageCount: 1 };
+    const paths = async (a: Annotation) => {
+      const out = await exportPdf(new Map([[s.id, s]]), [{ ...pagesOfSource(s)[0]!, annotations: [a] }]);
+      const page = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
+      return (await page.getOperatorList()).fnArray.filter((fn) => fn === pdfjs.OPS.constructPath).length;
+    };
+    const mark = (over: Partial<Annotation>, fill: string | null): Annotation => ({
+      id: 'a',
+      kind: 'shape',
+      color: '#000000',
+      width: 2,
+      points: [100, 400, 300, 400, 100, 250],
+      shape: { type: 'star5', fill, fillOpacity: 0.5 },
+      ...over,
+    });
+    expect(await paths(mark({}, null))).toBeGreaterThan(0);
+    expect(await paths(mark({ width: 0 }, '#ff0000'))).toBeGreaterThan(0);
+    expect(await paths(mark({ points: [100, 300, 200, 400, 150, 250] }, '#ff0000'))).toBeGreaterThan(0);
+    expect(await paths(mark({ width: 0 }, null))).toBe(0);
   });
 });
 

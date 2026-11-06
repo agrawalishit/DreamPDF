@@ -66,6 +66,8 @@ export interface FileAccess {
   readOpened(files: OpenedFile[]): Promise<PickedFile[]>;
   /** Only where files have stable paths (desktop). */
   bookmarks?: Bookmarks;
+  /** Show a file in the system's file manager, selected. */
+  reveal?(path: string): Promise<void>;
 }
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
@@ -84,6 +86,8 @@ const readOpened = (files: OpenedFile[]): Promise<PickedFile[]> =>
   );
 
 const tauriFileAccess: FileAccess = {
+  reveal: (path) => invoke('show_in_explorer', { path }),
+
   async pickFiles(opts) {
     return readOpened(await invoke<OpenedFile[]>('pick_files', { imagesOnly: !!opts?.imagesOnly }));
   },

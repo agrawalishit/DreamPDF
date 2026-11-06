@@ -7,6 +7,7 @@ import {
   layoutTextBox,
   layoutWatermark,
   pageNumberPosition,
+  shapePath,
   pageNumberText,
   type Annotation,
   type PageNumberOptions,
@@ -150,10 +151,27 @@ export function ImageMark({ a }: { a: Annotation }) {
   );
 }
 
+/** A shape, along the box's own axes. The export draws the same path. */
+function ShapeMark({ a }: { a: Annotation }) {
+  const s = a.shape!;
+  const f = boxFrame(a.points);
+  return (
+    <path
+      transform={`matrix(${f.ux} ${f.uy} ${f.vx} ${f.vy} ${f.x} ${f.y})`}
+      d={shapePath(s.type, f.width, f.height)}
+      fill={s.fill ?? 'none'}
+      fillOpacity={s.fillOpacity}
+      stroke={a.width > 0 ? a.color : 'none'}
+      strokeWidth={a.width}
+    />
+  );
+}
+
 /** Any mark, in PDF space. */
 export function Mark({ a, hideText }: { a: Annotation; hideText?: boolean }) {
   if (a.kind === 'text') return <TextMark a={a} hideText={hideText} />;
   if (a.kind === 'image') return <ImageMark a={a} />;
+  if (a.kind === 'shape') return <ShapeMark a={a} />;
   return <MarkPath a={a} />;
 }
 

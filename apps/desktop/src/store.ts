@@ -18,7 +18,7 @@ import {
   type TextContent,
   type TextFont,
 } from '@dreampdf/engine';
-import { DEFAULT_IMAGE_MARGIN, DEFAULT_WATERMARK, type WatermarkOptions } from '@dreampdf/engine';
+import { DEFAULT_IMAGE_MARGIN, DEFAULT_WATERMARK, type ShapeType, type WatermarkOptions } from '@dreampdf/engine';
 import type { Bookmark } from './lib/fileAccess';
 import type { Guides } from './lib/snap';
 import { noteTransition } from './lib/viewTransition';
@@ -47,7 +47,7 @@ export type Dialog =
   | 'crop'
   | 'enhance';
 export type View = 'pages' | 'read';
-export type Tool = 'hand' | 'pointer' | 'pen' | 'highlighter' | 'line' | 'eraser' | 'text';
+export type Tool = 'hand' | 'pointer' | 'pen' | 'highlighter' | 'line' | 'eraser' | 'text' | 'shape';
 /** Reader zoom that follows the window: whole width, whole page, or none (manual). */
 export type Fit = 'width' | 'page' | null;
 
@@ -133,6 +133,24 @@ const savedWatermark = (): WatermarkOptions => {
   }
 };
 
+/** How the next shape starts, from what was used last. */
+export interface ShapeStyle {
+  type: ShapeType;
+  color: string;
+  fill: string | null;
+  fillOpacity: number;
+}
+
+const SHAPE_STYLE_KEY = 'dreampdf.shapeStyle';
+const SHAPE_STYLE_DEFAULTS: ShapeStyle = { type: 'rectangle', color: '#000000', fill: null, fillOpacity: 1 };
+const savedShapeStyle = (): ShapeStyle => {
+  try {
+    return { ...SHAPE_STYLE_DEFAULTS, ...JSON.parse(localStorage.getItem(SHAPE_STYLE_KEY) ?? '{}') };
+  } catch {
+    return SHAPE_STYLE_DEFAULTS;
+  }
+};
+
 const RULERS_KEY = 'dreampdf.rulers';
 const IMAGE_MARGIN_KEY = 'dreampdf.imageMargin';
 const savedImageMargin = () => {
@@ -204,8 +222,8 @@ export function nextZoomStep(z: number, dir: 1 | -1): number {
 export const INK_COLORS = ['#e11d48', '#f97316', '#2563eb', '#16a34a', '#7c3aed', '#111827'];
 export const HIGHLIGHT_COLORS = ['#facc15', '#fb923c', '#4ade80', '#22d3ee', '#f472b6', '#a78bfa'];
 /** Stroke widths in points: default, and the range of the thickness slider. */
-export const STROKE_DEFAULTS = { pen: 2, line: 2, highlighter: 14 };
-export const STROKE_RANGE = { pen: [0.5, 12], line: [0.5, 12], highlighter: [4, 40] } as const;
+export const STROKE_DEFAULTS = { pen: 2, line: 2, highlighter: 14, shape: 2 };
+export const STROKE_RANGE = { pen: [0.5, 12], line: [0.5, 12], highlighter: [4, 40], shape: [0.5, 12] } as const;
 export type StrokeTool = keyof typeof STROKE_DEFAULTS;
 
 const STROKES_KEY = 'dreampdf.strokeWidths';
@@ -322,6 +340,7 @@ export interface State {
   split: SplitScreen | null;
   /** Zoom of the split-screen side that isn't active; the active one uses `zoom` and `fit`. */
   paneViews: Record<string, { zoom: number; fit: Fit }>;
+  shapeStyle: ShapeStyle;
   /** A file being dragged out of the sidebar, to open in split screen. */
   tabDrag: { docId: string; x: number; y: number } | null;
   /** Rulers and guides are showing. */
@@ -396,6 +415,7 @@ export interface State {
   updateMark(update: (mark: Annotation) => Annotation, merge?: string): void;
   /** Move the selected mark to another page, at new coordinates; `toDocId` if it's in the other split-screen file. */
   moveMark(toPageId: string, points: number[], merge: string, toDocId?: string): void;
+  setShapeStyle(patch: Partial<ShapeStyle>): void;
   setRulers(on: boolean): void;
   setGuides(pageId: string, update: (g: Guides) => Guides): void;
   setImageMargin(margin: number): void;
@@ -515,6 +535,7 @@ export const useStore = create<State>()((set, get) => {
     split: null,
     paneViews: {},
     tabDrag: null,
+    shapeStyle: savedShapeStyle(),
     rulers: savedRulers(),
     snap: null,
     markDrag: null,
@@ -764,6 +785,16 @@ export const useStore = create<State>()((set, get) => {
         merge,
       );
       set({ markSel: { ...sel, pageId: toPageId } });
+    },
+
+    setShapeStyle(patch) {
+      const shapeStyle = { ...get().shapeStyle, ...patch };
+      set({ shapeStyle });
+      try {
+        localStorage.setItem(SHAPE_STYLE_KEY, JSON.stringify(shapeStyle));
+      } catch {
+        /* storage unavailable */
+      }
     },
 
     setRulers(rulers) {

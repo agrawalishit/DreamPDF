@@ -143,6 +143,13 @@ function wrap(paragraphs: Token[][], limit: number): Piece[][] {
   return lines;
 }
 
+/** The characters of `text` a font has, and their width in em. */
+export function fontText(text: string, font: TextFont): { text: string; em: number } {
+  const f = loaded(font);
+  const kept = [...text].filter((c) => c === ' ' || has(f, c));
+  return { text: kept.join(''), em: kept.reduce((n, c) => n + widthOf(f, c), 0) };
+}
+
 /** Inner margin between the box edge and the text, in points. */
 export const textPadding = (width: number, height: number) => Math.min(4, width / 8, height / 8);
 

@@ -45,18 +45,15 @@ fn file_args<I: IntoIterator<Item = String>>(args: I) -> (Vec<PathBuf>, bool) {
   (args.into_iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).filter(|p| p.is_file()).collect(), merge)
 }
 
-/// Explorer's right-click "Merge with DreamPDF" for PDFs and images (current user only).
-/// Written on every start so it follows the app if it moves; removed by the uninstaller.
+/// Write a text value for the current user. Creates the key if needed; `name` None = the key's
+/// default value.
 #[cfg(windows)]
-fn register_merge_verb() {
+fn set_registry_text(key: &str, name: Option<&str>, value: &str) {
   use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
   use windows::core::HSTRING;
-  let Ok(exe) = std::env::current_exe() else { return };
-  let exe = exe.to_string_lossy().into_owned();
-  // Creates the key if needed. `name` None = the key's default value.
-  let set = |key: &str, name: Option<&str>, value: &str| unsafe {
-    let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
-    let name = name.map(HSTRING::from).unwrap_or_default();
+  let wide: Vec<u16> = value.encode_utf16().chain(std::iter::once(0)).collect();
+  let name = name.map(HSTRING::from).unwrap_or_default();
+  unsafe {
     let _ = RegSetKeyValueW(
       HKEY_CURRENT_USER,
       &HSTRING::from(key),
@@ -65,7 +62,64 @@ fn register_merge_verb() {
       Some(wide.as_ptr() as *const core::ffi::c_void),
       (wide.len() * 2) as u32,
     );
-  };
+  }
+}
+
+/// Whether Windows opens PDFs with DreamPDF. Asks Windows rather than reading the registry,
+/// because where it keeps the user's choice differs between versions. The answer is either
+/// the file type the installer registers, or the app itself when picked from a list.
+#[tauri::command]
+fn is_default_pdf_app() -> bool {
+  #[cfg(windows)]
+  {
+    // On its own thread, which can set COM up as it needs.
+    return std::thread::spawn(|| unsafe {
+      use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+      use windows::Win32::UI::Shell::{AL_EFFECTIVE, AT_FILEEXTENSION, ApplicationAssociationRegistration, IApplicationAssociationRegistration};
+      use windows::core::w;
+      let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+      let Ok(reg) = CoCreateInstance::<_, IApplicationAssociationRegistration>(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER) else {
+        return false;
+      };
+      let Ok(current) = reg.QueryCurrentDefault(w!(".pdf"), AT_FILEEXTENSION, AL_EFFECTIVE) else {
+        return false;
+      };
+      let id = current.to_string().unwrap_or_default().to_lowercase();
+      CoTaskMemFree(Some(current.as_ptr() as *const core::ffi::c_void));
+      id == "pdf document" || id.contains("dreampdf")
+    })
+    .join()
+    .unwrap_or(false);
+  }
+  #[cfg(not(windows))]
+  false
+}
+
+/// Open Windows' Default apps page. Windows keeps this choice to itself: apps can't set it, and
+/// the "Open with" dialog refuses to from an app and points here too.
+#[tauri::command]
+fn open_default_apps_settings() -> Result<(), String> {
+  #[cfg(windows)]
+  unsafe {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{PCWSTR, w};
+    let result = ShellExecuteW(None, w!("open"), w!("ms-settings:defaultapps"), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    // Values above 32 mean it worked.
+    if result.0 as isize <= 32 {
+      return Err("Windows Settings could not be opened.".into());
+    }
+  }
+  Ok(())
+}
+
+/// Explorer's right-click "Merge with DreamPDF" for PDFs and images (current user only).
+/// Written on every start so it follows the app if it moves; removed by the uninstaller.
+#[cfg(windows)]
+fn register_merge_verb() {
+  let Ok(exe) = std::env::current_exe() else { return };
+  let exe = exe.to_string_lossy().into_owned();
+  let set = set_registry_text;
   for ext in ["pdf", "png", "jpg", "jpeg", "webp", "bmp", "gif"] {
     let base = format!("Software\\Classes\\SystemFileAssociations\\.{ext}\\shell\\DreamPDF.Merge");
     set(&base, None, "Merge with DreamPDF");
@@ -185,6 +239,28 @@ fn read_file(path: String, state: tauri::State<'_, FilesState>) -> Result<Respon
     return Err("This file wasn't opened through DreamPDF.".into());
   }
   std::fs::read(&p).map(Response::new).map_err(|e| format!("Could not read {path}: {e}"))
+}
+
+/// Open Explorer with a file selected. Only files DreamPDF was given.
+#[tauri::command]
+fn show_in_explorer(path: String, state: tauri::State<'_, FilesState>) -> Result<(), String> {
+  let p = PathBuf::from(&path);
+  if !state.lock().unwrap().allowed.contains(&p) {
+    return Err("This file wasn't opened through DreamPDF.".into());
+  }
+  if !p.is_file() {
+    return Err(format!("{path} is no longer there."));
+  }
+  #[cfg(windows)]
+  {
+    use std::os::windows::process::CommandExt;
+    // raw_arg: explorer wants exactly /select,"path" (std's quoting would wrap it all).
+    std::process::Command::new("explorer.exe")
+      .raw_arg(format!("/select,\"{}\"", p.display()))
+      .spawn()
+      .map_err(|e| format!("Could not open Explorer: {e}"))?;
+  }
+  Ok(())
 }
 
 /// Overwrite / write a file the user picked (header `x-path`, raw body = bytes).
@@ -344,6 +420,7 @@ pub fn run() {
       save_dialog,
       pick_folder,
       read_file,
+      show_in_explorer,
       write_file,
       write_file_unique,
       print_system,
@@ -353,6 +430,8 @@ pub fn run() {
       bookmarks::bookmark_open,
       bookmarks::bookmarks_folder,
       set_titlebar,
+      is_default_pdf_app,
+      open_default_apps_settings,
       quit_app
     ])
     .on_window_event(|window, event| match event {

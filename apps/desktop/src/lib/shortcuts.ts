@@ -61,6 +61,7 @@ export const SHORTCUTS = [
   { id: 'toolLine', label: 'Line', group: 'Reader tools', scope: 'reader', defaults: ['L'] },
   { id: 'toolEraser', label: 'Eraser', group: 'Reader tools', scope: 'reader', defaults: ['E'] },
   { id: 'toolText', label: 'Text box', group: 'Reader tools', scope: 'reader', defaults: ['T'] },
+  { id: 'toolShape', label: 'Shapes', group: 'Reader tools', scope: 'reader', defaults: ['U'] },
   { id: 'toolBack', label: 'Back to pointer', group: 'Reader tools', scope: 'reader', defaults: ['Escape'] },
   { id: 'toggleRulers', label: 'Rulers and guides', group: 'Reader tools', scope: 'reader', defaults: ['Shift+R'] },
 ] as const satisfies readonly ShortcutDef[];

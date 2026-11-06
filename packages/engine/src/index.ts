@@ -7,3 +7,4 @@ export * from './security';
 export * from './derive';
 export * from './compress';
 export * from './textbox';
+export * from './shapes';

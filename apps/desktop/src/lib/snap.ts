@@ -28,9 +28,12 @@ export function project(vp: Viewport, x: number, y: number): [number, number] {
   return [a * x + c * y + e, b * x + d * y + f];
 }
 
+/** Marks that store three corners of a box. */
+export const isBoxMark = (a: Pick<Annotation, 'kind'>) => a.kind === 'text' || a.kind === 'image' || a.kind === 'shape';
+
 /** The points that outline a mark: all four corners of a box, every point of a stroke. */
 function outlinePoints(a: Pick<Annotation, 'kind' | 'points'>): number[] {
-  if (a.kind !== 'text' && a.kind !== 'image') return a.points;
+  if (!isBoxMark(a)) return a.points;
   const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
   return [x, y, rx, ry, bx, by, rx + bx - x, ry + by - y];
 }

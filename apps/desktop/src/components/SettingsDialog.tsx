@@ -3,6 +3,7 @@ import { getVersion } from '@tauri-apps/api/app';
 import type { ImageFit } from '@dreampdf/engine';
 import { THEMES, getThemeSetting, setThemeSetting, type ThemeName, type ThemeSetting } from '../lib/theme';
 import { applyImageFit } from '../actions';
+import { DEFAULT_APP_STEPS, openDefaultAppsSettings, useIsDefaultApp } from '../lib/defaultApp';
 import { isTauri } from '../lib/fileAccess';
 import { autoCheckOn, checkForUpdate, installUpdate, setAutoCheck } from '../lib/updates';
 import { useStore } from '../store';
@@ -112,6 +113,30 @@ function ThemeGroup({ title, themes, theme, onPick }: { title: string; themes: T
         ))}
       </div>
     </div>
+  );
+}
+
+/** Whether DreamPDF opens PDFs, and the way to make it so. */
+function DefaultAppSection() {
+  const isDefault = useIsDefaultApp();
+  const toast = useStore((s) => s.toast);
+  if (isDefault === null) return null;
+  return (
+    <Section title="Default PDF app">
+      {isDefault ? (
+        <p className="text-xs text-ink-muted">DreamPDF opens your PDF files.</p>
+      ) : (
+        <>
+          <Button
+            variant="outline"
+            onClick={() => openDefaultAppsSettings().catch((e) => toast('error', String(e)))}
+          >
+            Make DreamPDF the default
+          </Button>
+          <p className="mt-2 text-xs leading-relaxed text-ink-muted">Opens Windows Settings. {DEFAULT_APP_STEPS}</p>
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -234,6 +259,7 @@ export function SettingsDialog() {
             <MarginPicker value={imageMargin} disabled={imageFit !== 'a4'} onChange={(m) => applyImageFit(imageFit, m)} />
           </div>
         </Section>
+        {isTauri() && <DefaultAppSection />}
         {isTauri() && <UpdatesSection />}
       </div>
     </Dialog>

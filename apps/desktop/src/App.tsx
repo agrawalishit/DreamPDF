@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startOcr } from './lib/ocr';
 import { startUpdateChecks } from './lib/updates';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -31,7 +32,7 @@ import { SplitDialog } from './components/SplitDialog';
 import { PreviewSlot } from './components/PreviewPanel';
 import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
-import { BusyOverlay, DropOverlay, EmptyState, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { BusyOverlay, DefaultAppPrompt, DropOverlay, EmptyState, SelectionBar, StatusBar, Toasts } from './components/Overlays';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 
 const isTyping = (t: EventTarget | null) =>
@@ -298,6 +299,7 @@ export function App() {
   useShortcuts();
   usePaste();
   useEffect(startUpdateChecks, []);
+  useEffect(startOcr, []);
   useAutoSidebar();
   useNoBrowserContextMenu();
   useNoPageZoom();
@@ -383,6 +385,7 @@ export function App() {
       <PasswordPrompt />
       <DragGhost />
       <BusyOverlay />
+      <DefaultAppPrompt />
       <Toasts />
     </div>
   );

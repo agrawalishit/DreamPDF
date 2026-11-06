@@ -14,6 +14,7 @@ import {
   HIGHLIGHTER_OPACITY,
   type Annotation,
   type ExportOptions,
+  type HiddenLine,
   type ImageFit,
   type MarkImage,
   type NumberFont,
@@ -25,7 +26,8 @@ import {
   type WatermarkOptions,
 } from './types';
 import { ExportError, PasswordError } from './errors';
-import { boxFrame, embedTextFont, layoutTextBox, layoutWatermark, type FontId } from './textbox';
+import { shapePath } from './shapes';
+import { boxFrame, embedTextFont, fontText, layoutTextBox, layoutWatermark, type FontId } from './textbox';
 
 /** A4 in points. */
 const A4: [number, number] = [595.28, 841.89];
@@ -126,8 +128,11 @@ export async function exportPdf(
     for (const a of ref.annotations ?? []) {
       if (a.kind === 'text') await drawTextBox(page, a, textFont);
       else if (a.kind === 'image') await drawImageMark(page, a, markImage);
+      else if (a.kind === 'shape') drawShape(page, a);
       else drawAnnotation(page, a);
     }
+    const hidden = options.hiddenText?.(ref.sourceId, ref.pageIndex);
+    if (hidden?.length) await drawHiddenText(page, hidden, textFont);
   }
 
   if (options.pageNumbers) await stampPageNumbers(out, options.pageNumbers);
@@ -176,6 +181,41 @@ async function drawImageMark(page: PDFPage, a: Annotation, embed: (img: MarkImag
     opacity: a.image.opacity,
   });
   drawOutline(page, a, a.image.radius * Math.min(f.width, f.height), a.image.opacity);
+}
+
+/** Text that can't be seen but can be searched and copied, over the words it was read from. */
+async function drawHiddenText(page: PDFPage, lines: HiddenLine[], font: (id: FontId) => Promise<PDFFont>): Promise<void> {
+  for (const line of lines) {
+    const { text, em } = fontText(line.text, 'inter');
+    const length = Math.hypot(line.x1 - line.x0, line.y1 - line.y0);
+    if (!text.trim() || em <= 0 || length <= 0) continue;
+    page.drawText(text, {
+      x: line.x0,
+      y: line.y0,
+      size: length / em,
+      font: await font('inter'),
+      opacity: 0,
+      rotate: degrees((Math.atan2(line.y1 - line.y0, line.x1 - line.x0) * 180) / Math.PI),
+    });
+  }
+}
+
+/** A shape, along the box's own axes. */
+function drawShape(page: PDFPage, a: Annotation): void {
+  const s = a.shape;
+  if (!s) return;
+  const f = boxFrame(a.points);
+  const fill = s.fill && s.fillOpacity > 0 ? { color: hexToRgb(s.fill), opacity: s.fillOpacity } : null;
+  const line = a.width > 0 ? { borderColor: hexToRgb(a.color), borderWidth: a.width } : null;
+  if (!fill && !line) return;
+  // drawSvgPath works y down from (x, y): exactly the box's own axes.
+  page.drawSvgPath(shapePath(s.type, f.width, f.height), {
+    x: f.x,
+    y: f.y,
+    rotate: degrees((Math.atan2(f.uy, f.ux) * 180) / Math.PI),
+    ...fill,
+    ...line,
+  });
 }
 
 /** `c` of a Bézier quarter circle of radius 1. */

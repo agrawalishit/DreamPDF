@@ -77,6 +77,13 @@ export const ChevronDownIcon = (p: P) => (
     <path d="m6 9 6 6 6-6" />
   </svg>
 );
+export const ShapesIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="8" cy="8" r="5" />
+    <path d="M12.5 13H21v8h-8.5z" />
+    <path d="M9.5 15 13 21H6z" />
+  </svg>
+);
 export const ColumnsIcon = (p: P) => (
   <svg {...base(p)}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -432,12 +439,6 @@ export const CompressIcon = (p: P) => (
 export const PinIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3Z" />
-  </svg>
-);
-export const ScanTextIcon = (p: P) => (
-  <svg {...base(p)}>
-    <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-    <path d="M7 8h8M7 12h10M7 16h6" />
   </svg>
 );
 export const ImageDownIcon = (p: P) => (

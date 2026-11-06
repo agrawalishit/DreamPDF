@@ -17,9 +17,9 @@ import {
   type TextContent,
 } from '@dreampdf/engine';
 import { toPdfPoint, type Viewport } from '../lib/geometry';
-import { boxPlace, placeCorners, project as projectPoint, snapAxis, snapTargets, visibleBounds, type BoxPlace, type SnapTargets } from '../lib/snap';
+import { boxPlace, isBoxMark, placeCorners, project as projectPoint, snapAxis, snapTargets, visibleBounds, type BoxPlace, type SnapTargets } from '../lib/snap';
 import { fontFamilyOf, useTextFontsReady } from '../lib/textFonts';
-import { TEXT_BG_OPACITY, getActiveDoc, useStore, type MarkSelection } from '../store';
+import { STROKE_RANGE, TEXT_BG_OPACITY, getActiveDoc, useStore, type MarkSelection } from '../store';
 import { ColorPicker, NO_COLOR } from './ColorPicker';
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, ChevronDownIcon, CropIcon, LockIcon, MinusIcon, OutlineIcon, PlusIcon, PositionIcon, RotateRightIcon, UnlockIcon } from './icons';
 import { pageUnder, readerApi, type PageContext } from './ReadView';
@@ -45,8 +45,6 @@ type PageSnap = Pick<PageContext, 'pageId' | 'vp'>;
 
 const round = (v: number) => Math.round(v * 100) / 100;
 
-/** Marks that store three corners of a box. */
-const isBox = (a: Annotation) => a.kind === 'text' || a.kind === 'image';
 
 /** The three corners of an upright box given in visible page points. */
 export function boxPoints(vp: Viewport, x: number, y: number, w: number, h: number): number[] {
@@ -259,7 +257,9 @@ function startBoxResize(start: ClientPoint, mark: Annotation, hx: number, hy: nu
     const dv = (px - ax) * f.vx + (py - ay) * f.vy;
     let w = hx === 0.5 ? f.width : Math.max(MIN_SIDE, hx ? du : -du);
     let h = hy === 0.5 ? f.height : Math.max(MIN_SIDE, hy ? dv : -dv);
-    if (keepShape) {
+    // Shift keeps a drawn shape's proportions.
+    const keep = keepShape || (e.shiftKey && mark.kind === 'shape' && hx !== 0.5 && hy !== 0.5);
+    if (keep) {
       const k = Math.max(w / f.width, h / f.height);
       w = f.width * k;
       h = f.height * k;
@@ -278,19 +278,19 @@ function startBoxResize(start: ClientPoint, mark: Annotation, hx: number, hy: nu
       };
       const eu = hx === 0.5 ? null : edge(uAxis, w, hx === 1);
       const ev = hy === 0.5 ? null : edge(vAxis, h, hy === 1);
-      const useU = !!eu && eu.snapped.lines.length > 0 && (!keepShape || !ev || !ev.snapped.lines.length || Math.abs(eu.snapped.delta) <= Math.abs(ev.snapped.delta));
-      const useV = !!ev && ev.snapped.lines.length > 0 && (!keepShape || !useU);
+      const useU = !!eu && eu.snapped.lines.length > 0 && (!keep || !ev || !ev.snapped.lines.length || Math.abs(eu.snapped.delta) <= Math.abs(ev.snapped.delta));
+      const useV = !!ev && ev.snapped.lines.length > 0 && (!keep || !useU);
       const add = (axis: NonNullable<typeof uAxis>, ls: number[]) => (axis.key ? lines.y : lines.x).push(...ls);
       if (useU) {
         const k = eu!.length / w;
         w = eu!.length;
-        if (keepShape) h *= k;
+        if (keep) h *= k;
         add(uAxis, eu!.snapped.lines);
       }
       if (useV) {
         const k = ev!.length / h;
         h = ev!.length;
-        if (keepShape) w *= k;
+        if (keep) w *= k;
         add(vAxis, ev!.snapped.lines);
       }
     }
@@ -808,6 +808,53 @@ function TextOptions({ mark, vp }: { mark: Annotation; vp: Viewport }) {
   );
 }
 
+/** A shape's outline and fill. What's chosen is how the next shape starts. */
+function ShapeOptions({ mark, vp }: { mark: Annotation; vp: Viewport }) {
+  const shape = mark.shape!;
+  const s = useStore.getState();
+  const update = (patch: Partial<Annotation>, key: string) => s.updateMark((a) => ({ ...a, ...patch }), `${key}:${mark.id}`);
+  const fill = (p: Partial<typeof shape>) => {
+    s.updateMark((a) => ({ ...a, shape: { ...a.shape!, ...p } }), `fill:${mark.id}`);
+    s.setShapeStyle(p);
+  };
+  return (
+    <>
+      <ColorPicker
+        label="Outline colour"
+        palette="ink"
+        value={mark.width > 0 ? mark.color : null}
+        onChange={(color) => {
+          update({ color, width: mark.width || s.strokeWidths.shape }, 'color');
+          s.setShapeStyle({ color });
+        }}
+        onNone={() => update({ width: 0 }, 'color')}
+        trigger={<span className="h-5 w-5 rounded-sm border-[3px] bg-transparent" style={{ borderColor: mark.width > 0 ? mark.color : 'var(--line)' }} />}
+      />
+      <Slider
+        label="Thickness"
+        value={mark.width}
+        max={MAX_OUTLINE}
+        onChange={(width) => {
+          update({ width: round(width) }, 'width');
+          if (width > 0) s.setStrokeWidth('shape', Math.min(STROKE_RANGE.shape[1], Math.max(STROKE_RANGE.shape[0], width)));
+        }}
+      />
+      <Divider />
+      <ColorPicker
+        label="Fill colour"
+        palette="fill"
+        value={shape.fill}
+        onChange={(color) => fill({ fill: color })}
+        onNone={() => fill({ fill: null })}
+        trigger={<span className="h-5 w-5 rounded ring-1 ring-black/25" style={{ background: shape.fill ?? NO_COLOR }} />}
+      />
+      <Slider label="Opacity" value={shape.fillOpacity} disabled={!shape.fill} onChange={(fillOpacity) => fill({ fillOpacity })} />
+      <Divider />
+      <PositionOptions mark={mark} vp={vp} />
+    </>
+  );
+}
+
 function ImageOptions({ mark, sel, vp }: { mark: Annotation; sel: MarkSelection; vp: Viewport }) {
   const img = mark.image!;
   const s = useStore.getState();
@@ -950,7 +997,7 @@ export function MarkEditor({
     return [px * zoom, py * zoom];
   };
 
-  if (isBox(mark)) {
+  if (isBoxMark(mark)) {
     const f = boxFrame(mark.points);
     const [left, top] = project(f.x, f.y);
     const [rx, ry] = project(f.x + f.ux * f.width, f.y + f.uy * f.width);
@@ -994,7 +1041,7 @@ export function MarkEditor({
                   onDown={(e) => startCrop(e, mark, side, toPdf)}
                 />
               ))
-            : (image ? [...CORNERS, ...SIDES] : CORNERS).map(([hx, hy, cursor]) => (
+            : (mark.kind === 'text' ? CORNERS : [...CORNERS, ...SIDES]).map(([hx, hy, cursor]) => (
                 <Handle
                   key={`${hx}-${hy}`}
                   cursor={cursor}
@@ -1023,7 +1070,7 @@ export function MarkEditor({
           )}
         </div>
         <Floating anchor={anchor} root={root}>
-          {image ? <ImageOptions mark={mark} sel={sel} vp={vp} /> : <TextOptions mark={mark} vp={vp} />}
+          {image ? <ImageOptions mark={mark} sel={sel} vp={vp} /> : mark.kind === 'shape' ? <ShapeOptions mark={mark} vp={vp} /> : <TextOptions mark={mark} vp={vp} />}
         </Floating>
       </>
     );

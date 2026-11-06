@@ -72,6 +72,16 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
           { label: 'Open in split screen', icon: <ColumnsIcon width={15} />, disabled: store.docs.length < 2, onSelect: () => store.openSplit(doc.id) },
           'sep' as const,
         ]),
+    ...(doc.path && fileAccess.reveal
+      ? [
+          {
+            label: 'Show in Explorer',
+            icon: <FolderIcon width={15} />,
+            onSelect: () => fileAccess.reveal?.(doc.path!).catch((e) => store.toast('error', String(e))),
+          },
+          'sep' as const,
+        ]
+      : []),
     { label: 'Close', icon: <XIcon width={15} />, shortcut: 'Middle-click', onSelect: () => closeDoc(doc) },
     {
       label: 'Close other files',

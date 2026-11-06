@@ -14,6 +14,10 @@ The app tells you when a new version is available, and installs it with one clic
 
 The only thing DreamPDF does online is check GitHub for a new version. That check can be turned off in Settings. Your documents are never sent anywhere.
 
+## Credits
+
+Reading text from scans uses [Tesseract](https://github.com/tesseract-ocr/tesseract) through [tesseract.js](https://github.com/naptha/tesseract.js) (Apache 2.0), bundled with the app so it works offline.
+
 ## Development
 
 Requires Node 24, and Rust for the desktop app.

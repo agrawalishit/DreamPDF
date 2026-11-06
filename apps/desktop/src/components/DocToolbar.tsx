@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SHAPES, shapePath } from '@dreampdf/engine';
 import { keyLabel, type ShortcutId } from '../lib/shortcuts';
 import { pickAndInsert } from '../actions';
 import { getActiveDoc, useStore, type Doc, type Tool, type StrokeTool } from '../store';
-import { ColorPicker, ThicknessPicker } from './ColorPicker';
+import { ColorPicker, NO_COLOR, ThicknessPicker } from './ColorPicker';
 import {
   BookIcon,
   ChevronDownIcon,
@@ -18,12 +19,13 @@ import {
   PlusIcon,
   PointerIcon,
   RulerIcon,
+  ShapesIcon,
   TextBoxIcon,
   FilePlusIcon,
 } from './icons';
 import { addBlankPage } from '../pageTools';
 import { readerApi } from './ReadView';
-import { Button, Divider, IconButton, MenuList, Segmented, useDismiss } from './ui';
+import { Button, Divider, IconButton, MenuList, Segmented, cx, useDismiss } from './ui';
 
 const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode }[] = [
   { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={17} height={17} /> },
@@ -77,6 +79,47 @@ function InsertMenu() {
   );
 }
 
+/** The shape tool: opens the shapes to pick from, like Paint's. */
+function ShapeMenu() {
+  const on = useStore((s) => s.tool === 'shape');
+  const current = useStore((s) => s.shapeStyle.type);
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  const { setTool, setShapeStyle } = useStore.getState();
+  return (
+    <div ref={ref} className="relative">
+      <IconButton label={`Shapes (${keyLabel('toolShape')})`} pressed={on} onClick={() => setOpen((o) => !o)}>
+        <ShapesIcon width={17} height={17} />
+      </IconButton>
+      {open && (
+        <div role="menu" aria-label="Shapes" className="anim-menu absolute top-full left-0 z-30 mt-1.5 grid w-[11.25rem] grid-cols-5 gap-0.5 rounded-xl border border-line bg-elevated p-1.5 shadow-xl shadow-black/20">
+          {SHAPES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={s.id === current}
+              aria-label={s.label}
+              title={s.label}
+              onClick={() => {
+                setShapeStyle({ type: s.id });
+                setTool('shape');
+                close();
+              }}
+              className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', s.id === current && on && 'bg-accent-500/14 text-accent-600')}
+            >
+              <svg width={20} height={20} viewBox="-1 -1 20 20" fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden>
+                <path d={shapePath(s.id, 18, 18)} />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Go-to-page box: shows the current page, Enter jumps. */
 function PageBox({ doc }: { doc: Doc }) {
   const [text, setText] = useState(String(doc.readIndex + 1));
@@ -106,9 +149,10 @@ function PageBox({ doc }: { doc: Doc }) {
 export function DocToolbar({ doc }: { doc: Doc }) {
   const tool = useStore((s) => s.tool);
   const rulers = useStore((s) => s.rulers);
+  const shapeStyle = useStore((s) => s.shapeStyle);
   const penColor = useStore((s) => s.penColor);
   const highlightColor = useStore((s) => s.highlightColor);
-  const { setView, setTool, setInkColor, setRulers } = useStore.getState();
+  const { setView, setTool, setInkColor, setRulers, setShapeStyle } = useStore.getState();
   const reading = doc.view === 'read';
   const current = tool === 'highlighter' ? highlightColor : penColor;
   const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'line';
@@ -144,6 +188,7 @@ export function DocToolbar({ doc }: { doc: Doc }) {
                 {t.icon}
               </IconButton>
             ))}
+            <ShapeMenu />
             <Divider />
             <IconButton label={`Rulers and guides (${keyLabel('toggleRulers')})`} pressed={rulers} onClick={() => setRulers(!rulers)}>
               <RulerIcon width={17} height={17} />
@@ -153,6 +198,21 @@ export function DocToolbar({ doc }: { doc: Doc }) {
                 <Divider />
                 <ColorPicker value={current} palette={tool === 'highlighter' ? 'highlight' : 'ink'} onChange={setInkColor} />
                 <ThicknessPicker tool={tool as StrokeTool} color={current} />
+              </>
+            )}
+            {tool === 'shape' && (
+              <>
+                <Divider />
+                <ColorPicker label="Outline colour" value={shapeStyle.color} palette="ink" onChange={(color) => setShapeStyle({ color })} />
+                <ThicknessPicker tool="shape" color={shapeStyle.color} />
+                <ColorPicker
+                  label="Fill colour"
+                  value={shapeStyle.fill}
+                  palette="fill"
+                  onChange={(fill) => setShapeStyle({ fill })}
+                  onNone={() => setShapeStyle({ fill: null })}
+                  trigger={<span className="h-5 w-5 rounded ring-1 ring-black/25" style={{ background: shapeStyle.fill ?? NO_COLOR }} />}
+                />
               </>
             )}
           </>

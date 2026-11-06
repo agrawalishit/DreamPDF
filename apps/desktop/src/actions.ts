@@ -13,6 +13,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
 import { bakeImageMarks } from './lib/markImage';
+import { ocrLines } from './lib/ocr';
 import { renderForPrint } from './lib/print';
 import { textFontsReady } from './lib/textFonts';
 import { loadLocked, loadSources, stripExtension, type Loaded } from './lib/sources';
@@ -165,8 +166,9 @@ export async function applyImageFit(fit: ImageFit, margin = useStore.getState().
 /** A PDF of `pages`, with the active document's page numbers (renumbered for this output). */
 export async function build(pages: PageRef[], doc: Doc | undefined = getActiveDoc()): Promise<Uint8Array> {
   const { sources, imageFit, imageMargin } = useStore.getState();
-  if (doc?.watermark || pages.some((p) => p.annotations?.some((a) => a.kind === 'text'))) await textFontsReady;
-  return exportPdf(sources, await bakeImageMarks(pages), { imageFit, imageMargin, pageNumbers: doc?.numbers, watermark: doc?.watermark });
+  // Fonts for text boxes, the watermark and text read from scans.
+  await textFontsReady;
+  return exportPdf(sources, await bakeImageMarks(pages), { imageFit, imageMargin, pageNumbers: doc?.numbers, watermark: doc?.watermark, hiddenText: ocrLines });
 }
 
 /** The whole document as saved: built, then locked again if it has a password. */

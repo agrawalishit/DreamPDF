@@ -6,6 +6,9 @@ target/
 .testfiles/
 release/
 
+# Copied from node_modules by scripts/copy-ocr-assets.mjs
+apps/desktop/public/ocr/
+
 # Local only
 .claude/settings.local.json
 ideas.md

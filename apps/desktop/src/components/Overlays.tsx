@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { DEFAULT_APP_STEPS, neverPrompt, openDefaultAppsSettings, snoozePrompt, useDefaultAppPrompt } from '../lib/defaultApp';
 import { exportSelected, pickAndOpen } from '../actions';
+import { useOcrPending } from '../lib/ocr';
 import { keyLabel } from '../lib/shortcuts';
 import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useActiveDoc, useStore } from '../store';
 import { describePageSize, formatBytes } from '../lib/format';
@@ -81,6 +84,7 @@ function fitThumbnails() {
 
 /** Bottom bar of the document area: counts / page on the left, zoom on the right. */
 export function StatusBar() {
+  const ocrPending = useOcrPending();
   const doc = useActiveDoc();
   const selected = useStore((s) => s.selected.size);
   const thumbSize = useStore((s) => s.thumbSize);
@@ -125,6 +129,14 @@ export function StatusBar() {
           </Item>
         )}
         {fileSize !== undefined && <Item className="max-lg:hidden">{formatBytes(fileSize)}</Item>}
+        {ocrPending > 0 && (
+          <Item className="max-md:hidden">
+            <span className="flex items-center gap-1.5" title="Reading text on scanned pages, so it can be selected and copied">
+              <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-2 border-accent-500 border-t-transparent motion-safe:animate-spin" />
+              Reading text · {ocrPending} left
+            </span>
+          </Item>
+        )}
         {doc.numbers && <Item className="max-lg:hidden text-violet-600 dark:text-violet-400"># Page numbers on</Item>}
         {doc.protection && (
           <Item className="max-md:hidden text-indigo-600 dark:text-indigo-400">
@@ -234,6 +246,43 @@ export function DropOverlay() {
       <span className="rounded-lg bg-accent-600 px-4 py-2 text-[13px] font-medium text-white shadow-lg">
         Drop to open as new tabs · or drop on a page to insert it there
       </span>
+    </div>
+  );
+}
+
+/** Asks once in a while to become the default PDF app, with the way to do it. */
+export function DefaultAppPrompt() {
+  const [show, hide] = useDefaultAppPrompt();
+  const toast = useStore((s) => s.toast);
+  const [opened, setOpened] = useState(false);
+  if (!show) return null;
+  const dismiss = (remember: () => void) => {
+    remember();
+    hide();
+  };
+  return (
+    <div role="status" className="anim-rise fixed bottom-4 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-elevated p-4 shadow-2xl shadow-black/30">
+      <p className="text-[13px] font-semibold text-ink">Open your PDFs with DreamPDF?</p>
+      <p className="mt-1 text-xs leading-relaxed text-ink-muted">{opened ? DEFAULT_APP_STEPS : 'Windows asks you to choose this in its Settings. It only changes PDF files.'}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button
+          variant="primary"
+          onClick={() => {
+            // Stays up with the steps; it goes by itself once DreamPDF is the default.
+            setOpened(true);
+            snoozePrompt();
+            openDefaultAppsSettings().catch((e) => toast('error', String(e)));
+          }}
+        >
+          {opened ? 'Open Settings again' : 'Make default'}
+        </Button>
+        <Button variant="outline" onClick={() => dismiss(snoozePrompt)}>
+          {opened ? 'Close' : 'Not now'}
+        </Button>
+        <button type="button" className="text-xs text-ink-muted hover:underline" onClick={() => dismiss(neverPrompt)}>
+          Don't ask again
+        </button>
+      </div>
     </div>
   );
 }
