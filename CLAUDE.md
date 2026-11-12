@@ -156,7 +156,7 @@ Keep this current, and date what you add.
 
 Desktop: released up to 0.3.3 (OCR, shapes, text selection). Line-by-line OCR (2026-11-12) is on the user's machine but not released.
 
-Android (not released; all Android and phone work is uncommitted as of 2026-11-12):
+Android (not released; committed on main in 4afe3d4, 2026-11-12, not pushed):
 - Done and tested on the phone:
   - the phone layout: home with favourite tools and open files, Tools tab, file screen with undo/redo, reader bottom bar, Pages view with Select mode and hold-to-drag
   - DreamPDF's own text selection with Copy, Select all, Highlight, Underline and Strike
