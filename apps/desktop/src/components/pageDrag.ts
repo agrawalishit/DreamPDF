@@ -1,5 +1,7 @@
 import { clonePages } from '@dreampdf/engine';
 import { getActiveDoc, useStore } from '../store';
+import { haptic } from '../lib/haptics';
+import { usePhone } from '../lib/phone';
 
 /**
  * Custom page dragging (instead of a sortable list) so that:
@@ -9,6 +11,9 @@ import { getActiveDoc, useStore } from '../store';
  */
 
 const START_DISTANCE = 6;
+/** A finger holds a page this long to pick it up; moving first scrolls instead. */
+const HOLD_MS = 280;
+const HOLD_SLOP = 8;
 const TAB_HOVER_MS = 550;
 const EDGE = 64; // px from the grid edge where auto-scroll kicks in
 
@@ -52,6 +57,7 @@ export function insertionIndexAt(x: number, y: number): number | null {
 
 export function beginPageDrag(e: React.PointerEvent, pageId: string) {
   if (e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey) return;
+  if (e.pointerType === 'touch') return beginTouchDrag(e, pageId);
   const startX = e.clientX;
   const startY = e.clientY;
   let started = false;
@@ -193,4 +199,106 @@ function complete(drag: NonNullable<ReturnType<typeof useStore.getState>['drag']
     s.insert(clonePages(moving), drag.insertAt);
     s.toast('success', `Copied ${moving.length} page${moving.length === 1 ? '' : 's'} from ${from.name}`);
   }
+}
+
+/**
+ * A finger: hold the page to pick it up (moving before that scrolls), then it follows the
+ * finger as a small page, the grid scrolls near its top and bottom edges, and lifting drops it.
+ */
+function beginTouchDrag(e: React.PointerEvent, pageId: string) {
+  const id = e.pointerId;
+  const startX = e.clientX;
+  const startY = e.clientY;
+  let last = { x: startX, y: startY };
+  let started = false;
+  let raf = 0;
+  let prevTime = 0;
+  const store = useStore.getState;
+
+  const hold = window.setTimeout(() => {
+    started = true;
+    const s = store();
+    if (!s.selected.has(pageId)) s.select(pageId, 'single');
+    const doc = getActiveDoc();
+    if (!doc) return finish(false);
+    const sel = store().selected;
+    s.setDrag({
+      fromDocId: doc.id,
+      pageIds: doc.pages.filter((p) => sel.has(p.id)).map((p) => p.id),
+      x: last.x,
+      y: last.y,
+      insertAt: insertionIndexAt(last.x, last.y),
+      overDocId: null,
+    });
+    haptic.medium();
+    raf = requestAnimationFrame(autoScroll);
+  }, HOLD_MS);
+
+  const update = () => {
+    const drag = store().drag;
+    if (drag) store().setDrag({ ...drag, x: last.x, y: last.y, insertAt: insertionIndexAt(last.x, last.y) });
+  };
+
+  // Scroll speed grows the deeper the finger goes into the edge band, past the edge too.
+  const autoScroll = (time: number) => {
+    const sc = scroller();
+    const dt = prevTime ? Math.min(48, time - prevTime) : 16;
+    prevTime = time;
+    if (sc && store().drag) {
+      const r = sc.getBoundingClientRect();
+      const band = Math.min(110, r.height / 4);
+      let depth = 0;
+      if (last.y < r.top + band) depth = -(r.top + band - last.y) / band;
+      else if (last.y > r.bottom - band) depth = (last.y - (r.bottom - band)) / band;
+      depth = Math.max(-1.5, Math.min(1.5, depth));
+      if (depth) {
+        const before = sc.scrollTop;
+        sc.scrollTop += depth * Math.abs(depth) * 1.1 * dt; // px per ms, eased in
+        if (sc.scrollTop !== before) update();
+      }
+    }
+    raf = requestAnimationFrame(autoScroll);
+  };
+
+  const onMove = (ev: PointerEvent) => {
+    if (ev.pointerId !== id) return;
+    last = { x: ev.clientX, y: ev.clientY };
+    if (!started) {
+      // Moved before the hold: it's a scroll, let the phone have it.
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > HOLD_SLOP) finish(false);
+      return;
+    }
+    update();
+  };
+  // Once a page is held, the finger moves it rather than the grid.
+  const onTouchMove = (ev: TouchEvent) => {
+    if (started) ev.preventDefault();
+  };
+  const onUp = (ev: PointerEvent) => ev.pointerId === id && finish(true);
+  const onCancel = (ev: PointerEvent) => ev.pointerId === id && finish(false);
+
+  function finish(drop: boolean) {
+    clearTimeout(hold);
+    cancelAnimationFrame(raf);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('touchmove', onTouchMove);
+    if (!started) return;
+    started = false;
+    suppressClick = true;
+    setTimeout(() => (suppressClick = false), 0);
+    const drag = store().drag;
+    store().setDrag(null);
+    if (drop && drag) {
+      complete(drag);
+      haptic.light();
+    }
+    if (!usePhone.getState().selecting) store().clearSelection();
+  }
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+  window.addEventListener('touchmove', onTouchMove, { passive: false });
 }

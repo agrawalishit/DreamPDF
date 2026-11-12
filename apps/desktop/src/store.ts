@@ -22,6 +22,7 @@ import { DEFAULT_IMAGE_MARGIN, DEFAULT_WATERMARK, type ShapeType, type Watermark
 import type { Bookmark } from './lib/fileAccess';
 import type { Guides } from './lib/snap';
 import { noteTransition } from './lib/viewTransition';
+import { IS_PHONE } from './lib/phone';
 
 /**
  * Distinct tags so you can tell which file each page came from (shown in merge documents).
@@ -468,6 +469,8 @@ export interface State {
 }
 
 const HISTORY_LIMIT = 200;
+/** A file opens on its pages on a PC, and for reading on a phone. */
+const FIRST_VIEW: View = IS_PHONE ? 'read' : 'pages';
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
 
 export const useStore = create<State>()((set, get) => {
@@ -530,7 +533,8 @@ export const useStore = create<State>()((set, get) => {
     highlightColor: HIGHLIGHT_COLORS[0]!,
     strokeWidths: savedStrokes(),
     zoom: 1,
-    fit: 'page',
+    // A phone reads at the screen's width; a PC sees the whole page.
+    fit: IS_PHONE ? 'width' : 'page',
     markSel: null,
     split: null,
     paneViews: {},
@@ -593,14 +597,14 @@ export const useStore = create<State>()((set, get) => {
           past: [],
           future: [],
           dirty: false,
-          view: 'pages',
+          view: FIRST_VIEW,
           readIndex: 0,
         });
       }
     },
 
     newDoc(kind, name, pages) {
-      addDoc({ id: newId('doc'), kind, name, pages, past: [], future: [], dirty: true, view: 'pages', readIndex: 0 });
+      addDoc({ id: newId('doc'), kind, name, pages, past: [], future: [], dirty: true, view: FIRST_VIEW, readIndex: 0 });
     },
 
     closeDoc(id) {

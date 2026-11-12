@@ -1,3 +1,4 @@
+import { IS_PHONE } from '../lib/phone';
 import { useMemo, useState } from 'react';
 import { parsePageSelection, splitByRanges, splitEvery, type PageRef } from '@dreampdf/engine';
 import { exportGroups, exportPages } from '../actions';
@@ -131,7 +132,7 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
           </div>
           <input
             id="ranges"
-            autoFocus
+            autoFocus={!IS_PHONE}
             className={inputClass}
             placeholder={extract ? 'e.g. 2, 5-7' : 'e.g. 1-3, 5, 8-'}
             value={ranges}

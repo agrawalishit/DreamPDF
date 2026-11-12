@@ -6,7 +6,9 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use tauri::ipc::{InvokeBody, Request, Response};
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
@@ -32,10 +34,97 @@ pub(crate) struct OpenedFile {
 }
 
 pub(crate) fn opened(p: &Path) -> OpenedFile {
-  OpenedFile {
-    path: p.to_string_lossy().into_owned(),
-    name: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+  let path = p.to_string_lossy().into_owned();
+  // Android's links end in an encoded document id, like "primary%3ADownload%2Fnotes.pdf".
+  let name = if is_link(&path) {
+    #[cfg(target_os = "android")]
+    let known = android_name(&path);
+    #[cfg(not(target_os = "android"))]
+    let known: Option<String> = None;
+    known.unwrap_or_else(|| {
+      let last = percent_decode(path.rsplit('/').next().unwrap_or_default());
+      last.rsplit(['/', ':']).next().unwrap_or_default().to_owned()
+    })
+  } else {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+  };
+  OpenedFile { path, name }
+}
+
+/// The name Android shows for a content:// link (`OpenableColumns.DISPLAY_NAME`). Links from
+/// Recent or a search end in a bare number, so the link itself doesn't say.
+#[cfg(target_os = "android")]
+fn android_name(link: &str) -> Option<String> {
+  use jni::objects::{JObject, JString, JValue};
+  use jni::JNIEnv;
+
+  fn query(env: &mut JNIEnv, context: &JObject, link: &str) -> jni::errors::Result<Option<String>> {
+    let resolver = env.call_method(context, "getContentResolver", "()Landroid/content/ContentResolver;", &[])?.l()?;
+    let jlink = env.new_string(link)?;
+    let uri = env
+      .call_static_method("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", &[JValue::Object(&jlink)])?
+      .l()?;
+    let column = env.new_string("_display_name")?;
+    let columns = env.new_object_array(1, "java/lang/String", &column)?;
+    let none = JObject::null();
+    let cursor = env
+      .call_method(
+        &resolver,
+        "query",
+        "(Landroid/net/Uri;[Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;)Landroid/database/Cursor;",
+        &[JValue::Object(&uri), JValue::Object(&columns), JValue::Object(&none), JValue::Object(&none), JValue::Object(&none)],
+      )?
+      .l()?;
+    if cursor.is_null() {
+      return Ok(None);
+    }
+    let mut name = None;
+    if env.call_method(&cursor, "moveToFirst", "()Z", &[])?.z()? {
+      let s = env.call_method(&cursor, "getString", "(I)Ljava/lang/String;", &[JValue::Int(0)])?.l()?;
+      if !s.is_null() {
+        name = Some(env.get_string(&JString::from(s))?.into());
+      }
+    }
+    env.call_method(&cursor, "close", "()V", &[])?;
+    Ok(name)
   }
+
+  let ctx = ndk_context::android_context();
+  let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }.ok()?;
+  let mut env = vm.attach_current_thread().ok()?;
+  let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+  let result = query(&mut env, &context, link);
+  // A Java exception left pending would crash the next call into Java.
+  if env.exception_check().unwrap_or(false) {
+    let _ = env.exception_clear();
+  }
+  result.ok().flatten().filter(|n| !n.is_empty())
+}
+
+/// A file Android gave as a content:// link rather than a path.
+fn is_link(path: &str) -> bool {
+  path.starts_with("content://")
+}
+
+/// What a file dialog returned, as a key for the allowlist: a path, or Android's link.
+fn picked_path(p: tauri_plugin_dialog::FilePath) -> Option<PathBuf> {
+  match p {
+    tauri_plugin_dialog::FilePath::Path(p) => Some(p),
+    tauri_plugin_dialog::FilePath::Url(u) => Some(PathBuf::from(u.to_string())),
+  }
+}
+
+#[cfg(mobile)]
+fn open_link(app: &AppHandle, link: &str, write: bool) -> Result<std::fs::File, String> {
+  use tauri_plugin_fs::FsExt;
+  let path: tauri_plugin_fs::FilePath = link.parse().map_err(|_| format!("Not a file link: {link}"))?;
+  let mut opts = tauri_plugin_fs::OpenOptions::new();
+  if write {
+    opts.write(true).truncate(true).create(true);
+  } else {
+    opts.read(true);
+  }
+  app.fs().open(path, opts).map_err(|e| format!("Could not open the file: {e}"))
 }
 
 /// Files on a command line, and whether it asked to merge them (`--merge`).
@@ -91,8 +180,9 @@ fn is_default_pdf_app() -> bool {
     .join()
     .unwrap_or(false);
   }
+  // Elsewhere there's no such setting to ask about, so nothing to prompt for.
   #[cfg(not(windows))]
-  false
+  true
 }
 
 /// Open Windows' Default apps page. Windows keeps this choice to itself: apps can't set it, and
@@ -135,6 +225,7 @@ pub(crate) fn allow(app: &AppHandle, paths: &[PathBuf]) {
   f.allowed.extend(paths.iter().cloned());
 }
 
+#[cfg(desktop)]
 fn show_main(app: &AppHandle) {
   if let Some(w) = app.get_webview_window("main") {
     let _ = w.show();
@@ -170,10 +261,16 @@ fn header(request: &Request<'_>, name: &str) -> Result<String, String> {
     .ok_or_else(|| format!("missing {name}"))
 }
 
+/// The file bytes sent with a write. The desktop sends them raw; Android's web view can't
+/// pass raw bytes to Rust, so the phone sends `{ "b64": "..." }` instead.
 fn body(request: &Request<'_>) -> Result<Vec<u8>, String> {
   match request.body() {
     InvokeBody::Raw(data) => Ok(data.clone()),
-    _ => Err("expected raw bytes".into()),
+    InvokeBody::Json(v) => {
+      use base64::Engine;
+      let text = v.get("b64").and_then(|b| b.as_str()).ok_or("The file's contents didn't arrive.")?;
+      base64::engine::general_purpose::STANDARD.decode(text).map_err(|e| format!("The file's contents were damaged on the way: {e}"))
+    }
   }
 }
 
@@ -193,13 +290,23 @@ fn take_pending_files(state: tauri::State<'_, FilesState>) -> Vec<OpenedFile> {
   f.pending.drain(..).map(|p| opened(&p)).collect()
 }
 
+/// Files another Android app handed to DreamPDF ("Open with" / "Share"), as content:// links
+/// the page got from the Android side. Only such links are accepted: they can't reach any
+/// file the sending app didn't grant, so this can't widen the allowlist to arbitrary paths.
+#[tauri::command]
+fn allow_links(app: AppHandle, links: Vec<String>) -> Vec<OpenedFile> {
+  let paths: Vec<PathBuf> = links.into_iter().filter(|l| is_link(l)).map(PathBuf::from).collect();
+  allow(&app, &paths);
+  paths.iter().map(|p| opened(p)).collect()
+}
+
 #[tauri::command]
 async fn pick_files(app: AppHandle, images_only: bool) -> Vec<OpenedFile> {
   let images = ["png", "jpg", "jpeg", "webp", "gif", "bmp"];
   let all = ["pdf", "png", "jpg", "jpeg", "webp", "gif", "bmp"];
   let (label, exts): (&str, &[&str]) = if images_only { ("Images", &images) } else { ("PDFs and images", &all) };
   let picked = app.dialog().file().add_filter(label, exts).blocking_pick_files().unwrap_or_default();
-  let paths: Vec<PathBuf> = picked.into_iter().filter_map(|p| p.into_path().ok()).collect();
+  let paths: Vec<PathBuf> = picked.into_iter().filter_map(picked_path).collect();
   allow(&app, &paths);
   paths.iter().map(|p| opened(p)).collect()
 }
@@ -212,32 +319,48 @@ async fn save_dialog(app: AppHandle, default_name: String, filter_name: String, 
     .file()
     .add_filter(&filter_name, &exts)
     .set_file_name(&default_name)
-    .blocking_save_file()?
-    .into_path()
-    .ok()?;
+    .blocking_save_file()
+    .and_then(picked_path)?;
   allow(&app, std::slice::from_ref(&path));
   Some(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
 async fn pick_folder(app: AppHandle) -> Option<String> {
-  let dir = app
-    .dialog()
-    .file()
-    .set_title("Choose a folder for the files")
-    .blocking_pick_folder()?
-    .into_path()
-    .ok()?;
-  app.state::<FilesState>().lock().unwrap().allowed_dirs.insert(dir.clone());
-  Some(dir.to_string_lossy().into_owned())
+  // Android hands out folder links that can't hold new files by name: not yet supported.
+  #[cfg(mobile)]
+  {
+    let _ = app;
+    None
+  }
+  #[cfg(desktop)]
+  {
+    let dir = app
+      .dialog()
+      .file()
+      .set_title("Choose a folder for the files")
+      .blocking_pick_folder()?
+      .into_path()
+      .ok()?;
+    app.state::<FilesState>().lock().unwrap().allowed_dirs.insert(dir.clone());
+    Some(dir.to_string_lossy().into_owned())
+  }
 }
 
 #[tauri::command]
-fn read_file(path: String, state: tauri::State<'_, FilesState>) -> Result<Response, String> {
+fn read_file(app: AppHandle, path: String, state: tauri::State<'_, FilesState>) -> Result<Response, String> {
   let p = PathBuf::from(&path);
   if !state.lock().unwrap().allowed.contains(&p) {
     return Err("This file wasn't opened through DreamPDF.".into());
   }
+  #[cfg(mobile)]
+  if is_link(&path) {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    open_link(&app, &path, false)?.read_to_end(&mut bytes).map_err(|e| format!("Could not read the file: {e}"))?;
+    return Ok(Response::new(bytes));
+  }
+  let _ = &app;
   std::fs::read(&p).map(Response::new).map_err(|e| format!("Could not read {path}: {e}"))
 }
 
@@ -265,7 +388,7 @@ fn show_in_explorer(path: String, state: tauri::State<'_, FilesState>) -> Result
 
 /// Overwrite / write a file the user picked (header `x-path`, raw body = bytes).
 #[tauri::command]
-fn write_file(request: Request<'_>, state: tauri::State<'_, FilesState>) -> Result<String, String> {
+fn write_file(app: AppHandle, request: Request<'_>, state: tauri::State<'_, FilesState>) -> Result<String, String> {
   let path = PathBuf::from(header(&request, "x-path")?);
   {
     let f = state.lock().unwrap();
@@ -274,6 +397,19 @@ fn write_file(request: Request<'_>, state: tauri::State<'_, FilesState>) -> Resu
       return Err("DreamPDF can only write to files you chose.".into());
     }
   }
+  #[cfg(mobile)]
+  if is_link(&path.to_string_lossy()) {
+    use std::io::Write;
+    let link = path.to_string_lossy().into_owned();
+    // Have the bytes before touching the file: opening it for writing empties it.
+    let bytes = body(&request)?;
+    if bytes.is_empty() {
+      return Err("Nothing to save: the file came out empty.".into());
+    }
+    open_link(&app, &link, true)?.write_all(&bytes).map_err(|e| format!("Could not write the file: {e}"))?;
+    return Ok(link);
+  }
+  let _ = &app;
   // Write to a temp file first so a failure never leaves a half-written file.
   let mut tmp = path.clone().into_os_string();
   tmp.push(".dreampdf-tmp");
@@ -328,9 +464,14 @@ fn print_system(webview: tauri::Webview) -> Result<(), String> {
       })
       .map_err(|e| e.to_string())
   }
-  #[cfg(not(windows))]
+  #[cfg(all(desktop, not(windows)))]
   {
     webview.print().map_err(|e| e.to_string())
+  }
+  #[cfg(mobile)]
+  {
+    let _ = webview;
+    Err("Printing isn't available on this device yet.".into())
   }
 }
 
@@ -367,6 +508,8 @@ fn quit_app(app: AppHandle) {
 /// Turn off the webview's own right-click menu (Save as / Refresh / Print) and browser keys
 /// like F5 / Ctrl+R / Ctrl+P, so only DreamPDF's own menus and shortcuts apply.
 fn lock_down_webview(window: &tauri::WebviewWindow) {
+  #[cfg(not(windows))]
+  let _ = window;
   #[cfg(windows)]
   let _ = window.with_webview(|pw| unsafe {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
@@ -392,8 +535,10 @@ pub fn run() {
     files.pending = launch;
   }
 
-  tauri::Builder::default()
-    // Must be first: a second launch (shortcut, "Open with") hands its files to this instance.
+  let builder = tauri::Builder::default();
+  // Must be first: a second launch (shortcut, "Open with") hands its files to this instance.
+  #[cfg(desktop)]
+  let builder = builder
     .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
       let (paths, merge) = file_args(args);
       {
@@ -409,13 +554,18 @@ pub fn run() {
       show_main(app);
       let _ = app.emit(if merge { "merge-pending" } else { "files-pending" }, ());
     }))
+    .plugin(tauri_plugin_updater::Builder::new().build());
+  #[cfg(mobile)]
+  let builder = builder.plugin(tauri_plugin_fs::init()).plugin(tauri_plugin_haptics::init());
+
+  builder
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_updater::Builder::new().build())
     .manage(Mutex::new(files))
     .manage(bookmarks::BookmarksState::default())
     .invoke_handler(tauri::generate_handler![
       take_pending_files,
       take_merge_files,
+      allow_links,
       pick_files,
       save_dialog,
       pick_folder,
@@ -437,6 +587,7 @@ pub fn run() {
     .on_window_event(|window, event| match event {
       // Closing the window only hides it: documents and edits stay in memory.
       // Quit from the tray icon (or end the process) to really exit.
+      #[cfg(desktop)]
       WindowEvent::CloseRequested { api, .. } => {
         api.prevent_close();
         let _ = window.hide();
@@ -473,7 +624,17 @@ pub fn run() {
         std::thread::spawn(register_merge_verb);
       }
 
+      #[cfg(desktop)]
+      tray(app)?;
+      Ok(())
+    })
+    .run(tauri::generate_context!())
+    .expect("error while building tauri application");
+}
 
+/// The tray icon: the window only hides on close, so this is how to get back and to quit.
+#[cfg(desktop)]
+fn tray(app: &tauri::App) -> tauri::Result<()> {
       let show = MenuItem::with_id(app, "show", "Open DreamPDF", true, None::<&str>)?;
       let quit = MenuItem::with_id(app, "quit", "Quit DreamPDF", true, None::<&str>)?;
       let menu = Menu::with_items(app, &[&show, &PredefinedMenuItem::separator(app)?, &quit])?;
@@ -498,7 +659,4 @@ pub fn run() {
         })
         .build(app)?;
       Ok(())
-    })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
 }

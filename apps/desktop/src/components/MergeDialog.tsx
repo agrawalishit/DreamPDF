@@ -1,3 +1,4 @@
+import { IS_PHONE } from '../lib/phone';
 import { useEffect, useState } from 'react';
 import {
   DndContext,
@@ -112,7 +113,7 @@ export function MergeDialog() {
       footer={
         <>
           <Button variant="outline" className="mr-auto" onClick={async () => openFiles(await fileAccess.pickFiles())}>
-            <FolderIcon width={16} height={16} /> Add from computer…
+            <FolderIcon width={16} height={16} /> {IS_PHONE ? 'Add from phone…' : 'Add from computer…'}
           </Button>
           <Button variant="outline" onClick={close}>
             Cancel
@@ -136,7 +137,7 @@ export function MergeDialog() {
 
       {rows.length === 0 ? (
         <div className="rounded-lg border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-ink-muted">
-          No files are open yet. Use <strong className="font-medium text-ink">Add from computer</strong> to choose some.
+          No files are open yet. Use <strong className="font-medium text-ink">{IS_PHONE ? 'Add from phone' : 'Add from computer'}</strong> to choose some.
         </div>
       ) : (
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>

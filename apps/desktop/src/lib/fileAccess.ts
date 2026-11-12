@@ -76,6 +76,21 @@ const extensionsFor = (imagesOnly?: boolean) => (imagesOnly ? IMAGE_EXTENSIONS :
 
 export const isTauri = (): boolean => '__TAURI_INTERNALS__' in window;
 
+/**
+ * File bytes for a write command. Raw on the desktop; on Android the web view can't hand raw
+ * bytes to Rust (they arrived as nothing, and saves made empty files), so they go as base64.
+ */
+async function payload(bytes: Uint8Array): Promise<Uint8Array | { b64: string }> {
+  if (!/Android/i.test(navigator.userAgent)) return bytes;
+  const url = await new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(new Blob([bytes as BlobPart]));
+  });
+  return { b64: url.slice(url.indexOf(',') + 1) };
+}
+
 const readOpened = (files: OpenedFile[]): Promise<PickedFile[]> =>
   Promise.all(
     files.map(async (f) => ({
@@ -108,7 +123,7 @@ const tauriFileAccess: FileAccess = {
     const paths: string[] = [];
     for (const f of files) {
       paths.push(
-        await invoke<string>('write_file_unique', f.bytes, {
+        await invoke<string>('write_file_unique', await payload(f.bytes), {
           headers: { 'x-dir': encodeURIComponent(dir), 'x-name': encodeURIComponent(f.name) },
         }),
       );
@@ -116,8 +131,8 @@ const tauriFileAccess: FileAccess = {
     return { where: dir, paths };
   },
 
-  overwrite(path, bytes) {
-    return invoke<string>('write_file', bytes, { headers: { 'x-path': encodeURIComponent(path) } });
+  async overwrite(path, bytes) {
+    return invoke<string>('write_file', await payload(bytes), { headers: { 'x-path': encodeURIComponent(path) } });
   },
 
   async launchFiles() {
@@ -190,4 +205,18 @@ function download(file: OutputFile) {
 
 export const fileAccess: FileAccess = isTauri() ? tauriFileAccess : browserFileAccess;
 
-export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+export const baseName = (p: string) => {
+  if (p.startsWith('content://')) {
+    // Android's links end in an encoded document id: "raw%3A%2Fstorage%2F...%2Fnotes.pdf" has
+    // the name in it; "document%3A1000155409" doesn't (then '' and the caller picks one).
+    let last = p.split('/').pop() ?? p;
+    try {
+      last = decodeURIComponent(last);
+    } catch {
+      /* keep it */
+    }
+    const name = last.split(/[/:]/).pop() ?? last;
+    return /^\d+$/.test(name) ? '' : name;
+  }
+  return p.split(/[\\/]/).pop() ?? p;
+};

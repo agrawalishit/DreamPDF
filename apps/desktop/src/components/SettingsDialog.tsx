@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { IS_PHONE } from '../lib/phone';
+import { useHaptics } from '../lib/haptics';
 import { getVersion } from '@tauri-apps/api/app';
 import type { ImageFit } from '@dreampdf/engine';
 import { THEMES, getThemeSetting, setThemeSetting, type ThemeName, type ThemeSetting } from '../lib/theme';
@@ -117,6 +119,30 @@ function ThemeGroup({ title, themes, theme, onPick }: { title: string; themes: T
 }
 
 /** Whether DreamPDF opens PDFs, and the way to make it so. */
+/** Phone only: little taps from the vibration motor when tools are picked, pages held, and so on. */
+function HapticsSection() {
+  const on = useHaptics((s) => s.on);
+  const set = useHaptics((s) => s.set);
+  return (
+    <Section title="Touch feedback">
+      <button
+        role="switch"
+        aria-checked={on}
+        className="flex w-full items-center gap-3 rounded-lg border border-line p-3 text-left"
+        onClick={() => set(!on)}
+      >
+        <span className="flex-1">
+          <span className="block text-[13px] font-medium text-ink">Haptics</span>
+          <span className="block text-xs text-ink-muted">A light tap from the phone when you pick a tool, hold a page, copy text and more.</span>
+        </span>
+        <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-accent-600' : 'bg-tile')}>
+          <span className={cx('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left]', on ? 'left-6' : 'left-1')} />
+        </span>
+      </button>
+    </Section>
+  );
+}
+
 function DefaultAppSection() {
   const isDefault = useIsDefaultApp();
   const toast = useStore((s) => s.toast);
@@ -206,9 +232,12 @@ export function SettingsDialog() {
       onClose={close}
       footer={
         <>
-          <Button className="mr-auto" onClick={() => setDialog('shortcuts')}>
-            <KeyboardIcon width={16} height={16} /> Keyboard shortcuts
-          </Button>
+          {/* A phone has no keyboard shortcuts. */}
+          {!IS_PHONE && (
+            <Button className="mr-auto" onClick={() => setDialog('shortcuts')}>
+              <KeyboardIcon width={16} height={16} /> Keyboard shortcuts
+            </Button>
+          )}
           <Button variant="primary" onClick={close}>
             Done
           </Button>
@@ -259,8 +288,10 @@ export function SettingsDialog() {
             <MarginPicker value={imageMargin} disabled={imageFit !== 'a4'} onChange={(m) => applyImageFit(imageFit, m)} />
           </div>
         </Section>
-        {isTauri() && <DefaultAppSection />}
-        {isTauri() && <UpdatesSection />}
+        {IS_PHONE && <HapticsSection />}
+        {/* Windows-only settings. */}
+        {isTauri() && !IS_PHONE && <DefaultAppSection />}
+        {isTauri() && !IS_PHONE && <UpdatesSection />}
       </div>
     </Dialog>
   );

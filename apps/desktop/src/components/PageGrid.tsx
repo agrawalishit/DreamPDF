@@ -11,7 +11,9 @@ import { addBlankPage } from '../pageTools';
 import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
 import { PageCard, Thumb } from './PageCard';
 import { beginPageDrag, consumeDragClick, insertionIndexAt } from './pageDrag';
-import { MenuList, useDismiss } from './ui';
+import { MenuList, cx, useDismiss } from './ui';
+import { IS_PHONE, usePhone } from '../lib/phone';
+import { haptic } from '../lib/haptics';
 
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 const NO_PAGES: PageRef[] = [];
@@ -147,10 +149,19 @@ export function PageGrid() {
   }, [revealId, pages, store]);
 
   // ---- selection --------------------------------------------------------
+  const openInReaderRef = useRef<(id: string) => void>(() => {});
   const onCardClick = useCallback(
     (e: MouseEvent, id: string) => {
       e.stopPropagation();
       if (consumeDragClick()) return;
+      if (IS_PHONE) {
+        // A tap opens the page; in Select mode it picks it.
+        if (usePhone.getState().selecting) {
+          haptic.select();
+          store().select(id, 'toggle');
+        } else openInReaderRef.current(id);
+        return;
+      }
       const mode = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'single';
       store().select(id, mode);
     },
@@ -161,11 +172,14 @@ export function PageGrid() {
     (id: string) => store().setView('read', Math.max(0, getActiveDoc()?.pages.findIndex((p) => p.id === id) ?? 0)),
     [store],
   );
+  openInReaderRef.current = openInReader;
 
   const onContextMenu = useCallback(
     (e: MouseEvent, id: string) => {
       e.preventDefault();
       e.stopPropagation();
+      // On a phone, holding a page picks it up instead.
+      if (IS_PHONE) return;
       if (!store().selected.has(id)) store().select(id, 'single');
       setMenu({ x: e.clientX, y: e.clientY });
     },
@@ -193,6 +207,8 @@ export function PageGrid() {
   // ---- rubber-band selection on empty space ----------------------------
   const onBackgroundPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('[data-page-id]')) return;
+    // A finger scrolls the grid.
+    if (e.pointerType === 'touch') return;
     const additive = e.ctrlKey || e.metaKey || e.shiftKey;
     if (!additive) store().clearSelection();
     setBand({ x0: e.clientX, y0: e.clientY, x1: e.clientX, y1: e.clientY, additive, base: new Set(store().selected) });
@@ -260,7 +276,8 @@ export function PageGrid() {
     <div
       ref={scrollerRef}
       data-page-scroller
-      className="relative h-full overflow-y-auto"
+      // A held page must not start selecting text or the phone's image menu.
+      className={cx('relative h-full overflow-y-auto', IS_PHONE && 'select-none [-webkit-touch-callout:none]')}
       onPointerDown={onBackgroundPointerDown}
       onPointerMove={onBackgroundPointerMove}
       onPointerUp={endBand}
@@ -381,10 +398,16 @@ export function DragGhost() {
   const count = drag.pageIds.length;
   const target = drag.overDocId ? docs.find((d) => d.id === drag.overDocId) : null;
   return createPortal(
-    <div className="pointer-events-none fixed top-0 left-0 z-[60]" style={{ transform: `translate(${drag.x + 14}px, ${drag.y + 10}px)` }}>
+    <div className="pointer-events-none fixed top-0 left-0 z-[60]" style={{
+        transform: IS_PHONE
+          ? // Centred over the finger, kept on screen.
+            `translate(${Math.min(window.innerWidth - 132, Math.max(8, drag.x - 60))}px, ${drag.y - 80}px) scale(1.05)`
+          : `translate(${drag.x + 14}px, ${drag.y + 10}px)`,
+      }}
+    >
       <div className="anim-in relative rotate-[-3deg] rounded-lg bg-elevated p-1.5 shadow-2xl shadow-black/40 ring-2 ring-accent-500">
         {count > 1 && <div className="absolute inset-0 translate-x-1.5 translate-y-1.5 -rotate-[4deg] rounded-lg bg-elevated ring-1 ring-line" />}
-        <Thumb source={sources.get(first.sourceId)} page={first} size={96} className="relative" />
+        <Thumb source={sources.get(first.sourceId)} page={first} size={IS_PHONE ? 108 : 96} className="relative" />
         {count > 1 && (
           <span className="absolute -top-2 -right-2 grid h-6 min-w-6 place-items-center rounded-full bg-accent-600 px-1.5 text-xs font-semibold text-white shadow">
             {count}

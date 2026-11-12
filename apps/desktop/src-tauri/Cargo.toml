@@ -16,14 +16,30 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2.7.2", features = [] }
 
 [dependencies]
+# File bytes from the phone's web view arrive as base64 text (see `body`).
+base64 = "0.22"
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.3", features = ["tray-icon", "image-png"] }
 tauri-plugin-log = "2"
 tauri-plugin-dialog = "2"
+
+# Desktop only: Android has no second launches to catch, and updates come from the store.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+
+# Android's file picker hands out content:// links, which only the fs plugin can open.
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+tauri-plugin-fs = "2"
+# The phone's own vibration motor, for touch feedback.
+tauri-plugin-haptics = "2"
+
+# Asking Android for a picked file's real name (links from Recent or search carry only an id).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"

@@ -9,7 +9,6 @@
     "core:window:allow-hide",
     "core:window:allow-set-fullscreen",
     "core:window:allow-is-fullscreen",
-    "dialog:default",
-    "updater:default"
+    "dialog:default"
   ]
 }

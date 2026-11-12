@@ -175,7 +175,7 @@ export function CompressDialog() {
         </>
       }
     >
-      <div className="grid h-[calc(94vh-140px)] min-h-[420px] grid-cols-[minmax(240px,300px)_minmax(0,1fr)] gap-4">
+      <div className="grid h-[calc(94vh-140px)] min-h-[420px] grid-cols-[minmax(240px,300px)_minmax(0,1fr)] gap-4 max-md:flex max-md:h-auto max-md:min-h-0 max-md:flex-col-reverse">
         <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
           <div role="radiogroup" aria-label="Compression level" className="space-y-1.5">
             {(Object.keys(PRESETS) as Preset[]).map((k) => {
@@ -298,7 +298,7 @@ export function CompressDialog() {
           </section>
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2 max-md:h-[52vh] max-md:shrink-0">
           <div className="flex shrink-0 items-center gap-1">
             <IconButton label="Previous page" disabled={page <= 0} onClick={() => setPage(page - 1)}>
               <ChevronLeftIcon width={15} height={15} />

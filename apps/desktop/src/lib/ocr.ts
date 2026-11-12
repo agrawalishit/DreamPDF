@@ -17,11 +17,15 @@ const HAS_TEXT_CHARS = 25;
 const OCR_DPI = 300;
 const OCR_MAX_PIXELS = 9_000_000;
 /**
- * Below this average word confidence a page isn't print we can trust. Measured: handwritten
- * notes score 29-39, clean print 96, and photo-like print 70-83 even when tilted.
+ * Text is kept line by line, not page by page: a page of neat notes with diagrams averages
+ * about 51 (the diagrams read as junk) while its written lines score 75-89. Measured on
+ * photos of notes: lines at 75+ with real words read correctly; formulas and drawings fall
+ * below. Clean print scores 96, handwriting 29-39 (its lines rarely reach 75).
  */
-const MIN_PAGE_CONFIDENCE = 60;
-const MIN_LINE_CONFIDENCE = 50;
+const MIN_LINE_CONFIDENCE = 75;
+/** A word this unsure is left out of its line. */
+const MIN_WORD_CONFIDENCE = 60;
+/** A page needs at least this many kept words to count as read. */
 const MIN_WORDS = 4;
 /** Rest between pages, so the app stays responsive. */
 const PAUSE_MS = 120;
@@ -108,14 +112,20 @@ export async function readPage(source: Source, pageIndex: number): Promise<{ lin
     for (const block of data.blocks ?? []) {
       for (const paragraph of block.paragraphs) {
         for (const line of paragraph.lines) {
-          const kept = line.words.filter((x) => x.text.trim());
+          // Sure words with letters or digits in them (not "|", "—", "~~" from a page edge),
+          // without short unsure bits stuck on either end.
+          const kept = line.words.filter((x) => x.confidence >= MIN_WORD_CONFIDENCE && /[A-Za-z0-9]/.test(x.text));
+          const junk = (x: (typeof kept)[number]) => x.text.length <= 2 && x.confidence < 90;
+          while (kept.length && junk(kept[0]!)) kept.shift();
+          while (kept.length && junk(kept.at(-1)!)) kept.pop();
+          const text = kept.map((x) => x.text).join(' ');
+          const letters = (text.match(/[A-Za-z]/g) ?? []).length;
+          if (!text || line.confidence < MIN_LINE_CONFIDENCE || !/[A-Za-z]{3,}/.test(text) || letters < text.replace(/\s/g, '').length * 0.5) continue;
           words += kept.length;
           for (const x of kept) {
             weighted += x.confidence * x.text.length;
             chars += x.text.length;
           }
-          const text = kept.map((x) => x.text).join(' ');
-          if (!text || line.confidence < MIN_LINE_CONFIDENCE) continue;
           const first = kept[0]!.bbox;
           const last = kept.at(-1)!.bbox;
           // The baseline's slope, along the line's real extent.
@@ -159,8 +169,8 @@ async function run() {
     const key = keyOf(job.source.id, job.pageIndex);
     try {
       if (await needsReading(job)) {
-        const { lines, confidence, words } = await readPage(job.source, job.pageIndex);
-        if (confidence >= MIN_PAGE_CONFIDENCE && words >= MIN_WORDS) results.set(key, lines);
+        const { lines, words } = await readPage(job.source, job.pageIndex);
+        if (words >= MIN_WORDS) results.set(key, lines);
       }
     } catch {
       /* the file was closed or changed, or the page can't be read: it just has no text */

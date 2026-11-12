@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { IS_PHONE } from '../lib/phone';
 import { DEFAULT_APP_STEPS, neverPrompt, openDefaultAppsSettings, snoozePrompt, useDefaultAppPrompt } from '../lib/defaultApp';
 import { exportSelected, pickAndOpen } from '../actions';
 import { useOcrPending } from '../lib/ocr';
@@ -290,6 +291,26 @@ export function DefaultAppPrompt() {
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
+  if (IS_PHONE) {
+    // A small pill above the bottom bar; a tap dismisses it.
+    return (
+      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-2 px-6">
+        {toasts.map((t) => (
+          <button
+            key={t.id}
+            role={t.kind === 'error' ? 'alert' : 'status'}
+            onClick={() => dismiss(t.id)}
+            className={cx(
+              'anim-rise pointer-events-auto max-w-full rounded-full px-4 py-2.5 text-center text-sm font-medium shadow-xl shadow-black/30',
+              t.kind === 'error' ? 'bg-red-600 text-white' : 'bg-ink text-canvas',
+            )}
+          >
+            {t.text}
+          </button>
+        ))}
+      </div>
+    );
+  }
   return (
     <div className="pointer-events-none fixed right-4 bottom-12 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
       {toasts.map((t) => (

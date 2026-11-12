@@ -1,3 +1,4 @@
+import { IS_PHONE } from '../lib/phone';
 import { useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { placeWatermark, type TextFont, type WatermarkOptions } from '@dreampdf/engine';
 import { toolPages } from '../pageTools';
@@ -61,7 +62,7 @@ export function WatermarkDialog() {
   const vp = info && page ? viewport(info, totalRotation(info, page.rotation)) : null;
   const diagonal = vp ? Math.round((Math.atan2(vp.height, vp.width) * 180) / Math.PI) : 45;
   const angle = opts.angle ?? diagonal;
-  const previewSize = Math.round(Math.max(320, window.innerHeight * 0.92 - 190));
+  const previewSize = Math.round(Math.min(Math.max(320, window.innerHeight * 0.92 - 190), IS_PHONE ? window.innerWidth - 56 : Infinity));
   const text = opts.text.trim();
 
   const spot = (x: number, y: number) => {
@@ -135,7 +136,7 @@ export function WatermarkDialog() {
         <div className="w-80 max-w-full shrink-0 space-y-4">
           <label className="block">
             <span className={labelClass}>Text</span>
-            <input autoFocus value={opts.text} placeholder="Your name" onChange={(e) => set({ text: e.target.value })} className={inputClass} />
+            <input autoFocus={!IS_PHONE} value={opts.text} placeholder="Your name" onChange={(e) => set({ text: e.target.value })} className={inputClass} />
           </label>
           <div>
             <span className={labelClass}>Position</span>

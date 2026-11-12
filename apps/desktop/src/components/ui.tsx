@@ -1,5 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { PinIcon, XIcon } from './icons';
+import { IS_PHONE } from '../lib/phone';
+import { keyLabel } from '../lib/shortcuts';
+
+/** How to take something back, in words that fit the device. */
+export const undoHint = () => (IS_PHONE ? 'Undo (top bar) brings it back.' : `Undo with ${keyLabel('undo')}.`);
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 export { cx };
@@ -169,7 +174,7 @@ export function MenuList({ items, onClose }: { items: (MenuItem | 'sep')[]; onCl
                   {item.badge}
                 </span>
               )}
-              {item.shortcut && <span className="text-xs text-ink-faint">{item.shortcut}</span>}
+              {item.shortcut && !IS_PHONE && <span className="text-xs text-ink-faint">{item.shortcut}</span>}
             </button>
             {item.pin && (
               <button
@@ -216,7 +221,7 @@ export function Dialog({
 
   return (
     <div
-      className="anim-fade fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
+      className={cx('anim-fade fixed inset-0 z-40 flex items-center justify-center bg-black/40', !IS_PHONE && 'p-4')}
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
@@ -224,8 +229,9 @@ export function Dialog({
         aria-modal="true"
         aria-label={title}
         className={cx(
-          'anim-pop flex max-h-[94vh] w-full flex-col overflow-hidden rounded-xl border border-line bg-elevated shadow-2xl shadow-black/30',
-          width,
+          'anim-pop flex w-full flex-col overflow-hidden bg-elevated',
+          // A phone gets the whole screen for a tool window.
+          IS_PHONE ? 'h-full' : `max-h-[94vh] rounded-xl border border-line shadow-2xl shadow-black/30 ${width}`,
         )}
       >
         <div className="flex items-center justify-between py-3 pr-3 pl-5">
@@ -234,7 +240,8 @@ export function Dialog({
             <XIcon width={16} height={16} />
           </IconButton>
         </div>
-        <div className="overflow-y-auto px-5 pb-5">{children}</div>
+        {/* On a phone the window is the whole screen: the body takes the room, the buttons stay at the bottom. */}
+        <div className={cx('overflow-y-auto px-5 pb-5', IS_PHONE && 'min-h-0 flex-1')}>{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line bg-panel px-5 py-3">{footer}</div>}
       </div>
     </div>

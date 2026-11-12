@@ -183,7 +183,8 @@ export async function run(label: string, task: () => Promise<string | null>, suc
   try {
     const where = await task();
     if (where) {
-      s.toast('success', success(where));
+      // Android hands back a link, not a place anyone would recognise.
+      s.toast('success', success(where.startsWith('content://') ? baseName(where) || 'your phone' : where));
       return where;
     }
   } catch (e) {
@@ -205,15 +206,16 @@ export function docFileName(doc: Doc | undefined = getActiveDoc(), suffix = ''):
 export async function saveCopy(): Promise<void> {
   const doc = getActiveDoc();
   if (!doc || doc.pages.length === 0) return;
+  const suggested = docFileName(doc, doc.path ? ' (copy)' : '');
   const where = await run(
     'Building PDF…',
-    async () => fileAccess.saveFile({ name: docFileName(doc, doc.path ? ' (copy)' : ''), bytes: await buildForSave(doc) }),
+    async () => fileAccess.saveFile({ name: suggested, bytes: await buildForSave(doc) }),
     (w) => `Saved ${doc.pages.length} pages to ${w}`,
   );
   if (!where) return;
   const s = useStore.getState();
   s.markSaved(doc.id);
-  if (isTauri()) s.setDocFile(doc.id, where, baseName(where));
+  if (isTauri()) s.setDocFile(doc.id, where, baseName(where) || suggested);
 }
 
 /** Save over the document's file (asks once per document), or "save as" if it has none. */
@@ -223,23 +225,37 @@ export async function save(): Promise<void> {
   if (!doc.path || !fileAccess.overwrite) return saveCopy();
   if (!doc.overwriteOk) {
     const ok = await confirmAction(
-      `Save changes over the original file?\n\n${doc.path}\n\nThe original will be replaced. Use "Save a copy" to keep it.`,
+      // Android's links mean nothing to people: name the file instead.
+      `Save changes over the original file?\n\n${doc.path.startsWith('content://') ? doc.name : doc.path}\n\nThe original will be replaced. Use "Save a copy" to keep it.`,
       'Replace',
     );
     if (!ok) return;
     useStore.getState().confirmOverwrite(doc.id);
   }
-  const where = await run(
-    'Saving…',
-    async () => fileAccess.overwrite!(doc.path!, await buildForSave(doc)),
-    () => `Saved ${doc.name}`,
-  );
-  if (where) useStore.getState().markSaved(doc.id);
+  const s = useStore.getState();
+  s.setBusy('Saving…');
+  try {
+    await fileAccess.overwrite!(doc.path!, await buildForSave(doc));
+    s.markSaved(doc.id);
+    s.toast('success', `Saved ${doc.name}`);
+  } catch (e) {
+    const text = errorText(e);
+    // Files from WhatsApp, Gmail or Files usually come read-only: the changes go to a copy.
+    if (/no access|permission|denied|read-only|EACCES/i.test(text)) {
+      s.setBusy(null);
+      s.toast('info', `The app that sent "${doc.name}" lets DreamPDF read it, not change it. Choose where to save a copy with your changes.`);
+      return saveCopy();
+    }
+    s.toast('error', text);
+  } finally {
+    s.setBusy(null);
+  }
 }
 
 /** Open files DreamPDF just wrote, as new tabs (the bytes are already in memory). */
 export async function openSaved(files: { name: string; bytes: Uint8Array; path?: string }[]) {
-  await openFiles(files.map((f) => ({ name: f.path ? baseName(f.path) : f.name, bytes: f.bytes, path: f.path })));
+  // Android's link may not say the name (then '' from baseName): keep the one it was saved as.
+  await openFiles(files.map((f) => ({ name: (f.path && baseName(f.path)) || f.name, bytes: f.bytes, path: f.path })));
 }
 
 /** Given pages as one new PDF, which then opens as a new tab. */

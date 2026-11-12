@@ -34,6 +34,8 @@ import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
 import { BusyOverlay, DefaultAppPrompt, DropOverlay, EmptyState, SelectionBar, StatusBar, Toasts } from './components/Overlays';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
+import { PhoneApp } from './components/phone/PhoneApp';
+import { IS_PHONE, useBackLayer } from './lib/phone';
 
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
@@ -307,6 +309,42 @@ export function App() {
 
   const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
+  // The phone's back button closes a tool window.
+  useBackLayer(!!dialog, () => useStore.getState().setDialog(null));
+
+  const dialogs = (
+    <>
+      {dialog === 'split' && <SplitDialog />}
+      {dialog === 'extract' && <SplitDialog extract />}
+      {dialog === 'pageNumbers' && <PageNumbersDialog />}
+      {dialog === 'watermark' && <WatermarkDialog />}
+      {dialog === 'settings' && <SettingsDialog />}
+      {dialog === 'shortcuts' && <ShortcutsDialog />}
+      {dialog === 'merge' && <MergeDialog />}
+      {dialog === 'insert' && <InsertDialog />}
+      {dialog === 'compress' && <CompressDialog />}
+      {dialog === 'lock' && <LockDialog />}
+      {dialog === 'unlock' && <UnlockDialog />}
+      {dialog === 'toImages' && <PdfToImagesDialog />}
+      {dialog === 'imagesToPdf' && <ImagesToPdfDialog />}
+      {dialog === 'crop' && <CropDialog />}
+      {dialog === 'enhance' && <EnhanceDialog />}
+      <PasswordPrompt />
+      <DragGhost />
+      <BusyOverlay />
+      <Toasts />
+    </>
+  );
+
+  if (IS_PHONE) {
+    return (
+      <>
+        <PhoneApp />
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <div
       className="flex h-full flex-col bg-canvas text-ink"
@@ -367,26 +405,8 @@ export function App() {
         <RailSlot show={!!doc && doc.view === 'read' && doc.pages.length > 0 && railOpen} view={doc?.view} />
       </div>
 
-      {dialog === 'split' && <SplitDialog />}
-      {dialog === 'extract' && <SplitDialog extract />}
-      {dialog === 'pageNumbers' && <PageNumbersDialog />}
-      {dialog === 'watermark' && <WatermarkDialog />}
-      {dialog === 'settings' && <SettingsDialog />}
-      {dialog === 'shortcuts' && <ShortcutsDialog />}
-      {dialog === 'merge' && <MergeDialog />}
-      {dialog === 'insert' && <InsertDialog />}
-      {dialog === 'compress' && <CompressDialog />}
-      {dialog === 'lock' && <LockDialog />}
-      {dialog === 'unlock' && <UnlockDialog />}
-      {dialog === 'toImages' && <PdfToImagesDialog />}
-      {dialog === 'imagesToPdf' && <ImagesToPdfDialog />}
-      {dialog === 'crop' && <CropDialog />}
-      {dialog === 'enhance' && <EnhanceDialog />}
-      <PasswordPrompt />
-      <DragGhost />
-      <BusyOverlay />
+      {dialogs}
       <DefaultAppPrompt />
-      <Toasts />
     </div>
   );
 }

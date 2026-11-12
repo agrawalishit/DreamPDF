@@ -1,3 +1,4 @@
+import { IS_PHONE } from '../lib/phone';
 import { useRef, useState } from 'react';
 import {
   DEFAULT_PAGE_NUMBERS,
@@ -104,7 +105,8 @@ export function PageNumbersDialog() {
 
   const close = () => setDialog(null);
   // As tall as the settings column, and never so tall that the dialog has to scroll at 1080p.
-  const previewSize = Math.round(Math.max(240, window.innerHeight * 0.94 - 190));
+  // As tall as the window allows; on a phone, as wide as the screen allows.
+  const previewSize = Math.round(Math.min(Math.max(240, window.innerHeight * 0.94 - 190), IS_PHONE ? window.innerWidth - 56 : Infinity));
   if (!doc) return null;
 
   const numbered = pages.length - (opts.skipFirst && pages.length ? 1 : 0);

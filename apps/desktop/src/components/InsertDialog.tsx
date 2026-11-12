@@ -1,3 +1,4 @@
+import { IS_PHONE } from '../lib/phone';
 import { useMemo, useState } from 'react';
 import { clonePages } from '@dreampdf/engine';
 import { pickAndInsert } from '../actions';
@@ -68,7 +69,7 @@ export function InsertDialog() {
               await pickAndInsert(at);
             }}
           >
-            <FolderIcon width={16} height={16} /> From computer…
+            <FolderIcon width={16} height={16} /> {IS_PHONE ? 'From phone…' : 'From computer…'}
           </Button>
           <Button variant="outline" onClick={close}>
             Cancel

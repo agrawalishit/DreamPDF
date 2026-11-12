@@ -514,6 +514,31 @@ textarea {
   cursor: text;
 }
 
+/* On a phone, DreamPDF selects text itself (components/phone/TextSelect.tsx). */
+.phone .textLayer,
+.phone .textLayer * {
+  pointer-events: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+/* Smooth selection over the gaps between words (lib/textSelection.ts, as in pdf.js's viewer). */
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+}
+.textLayer.selecting {
+  pointer-events: auto;
+}
+.textLayer.selecting .endOfContent {
+  top: 0;
+  pointer-events: auto;
+}
+
 /* ---- Motion: short, soft, decelerating (Apple-like) ------------------------ */
 :root {
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);

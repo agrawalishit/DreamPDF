@@ -237,7 +237,13 @@ export function ImagesToPdfDialog() {
     const files = await fileAccess.pickFiles({ imagesOnly: true }).catch(() => []);
     setImages((cur) => [
       ...cur,
-      ...files.map((f) => ({ ...f, id: newId('img'), url: URL.createObjectURL(new Blob([f.bytes as BlobPart])) })),
+      ...files.map((f, i) => ({
+        ...f,
+        // Android's photo picker hides real names ("1000155426.png"): number them in picking order.
+        name: /^\d{5,}\.\w+$/.test(f.name) ? `Photo ${cur.length + i + 1}${f.name.slice(f.name.lastIndexOf('.'))}` : f.name,
+        id: newId('img'),
+        url: URL.createObjectURL(new Blob([f.bytes as BlobPart])),
+      })),
     ]);
   };
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
@@ -285,7 +291,7 @@ export function ImagesToPdfDialog() {
           ]}
         />
         <span className="flex-1" />
-        {images.length > 1 && (
+        {images.length > 1 && !images.every((i) => /^Photo \d+\./.test(i.name)) && (
           <Button className="text-xs text-ink-muted" onClick={sortByName}>
             Sort by name
           </Button>

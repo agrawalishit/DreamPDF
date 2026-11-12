@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { IS_PHONE } from '../lib/phone';
 import { createPortal } from 'react-dom';
 import {
   TEXT_CSS_FEATURES,
@@ -384,6 +385,9 @@ function Handle({
         'absolute z-10 -translate-x-1/2 -translate-y-1/2 touch-none shadow ring-1 ring-white',
         crop ? 'rounded-full bg-[#2f7bf6]' : 'rounded-[2px] bg-black',
         bar === 'wide' ? 'h-1.5 w-7' : bar === 'tall' ? 'h-7 w-1.5' : 'h-2.5 w-2.5',
+        // A fingertip needs more: a slightly bigger, round handle with a wide invisible grab area.
+        IS_PHONE && !bar && 'h-3.5 w-3.5 rounded-full',
+        IS_PHONE && "before:absolute before:-inset-4 before:content-['']",
       )}
       style={{ ...style, cursor }}
     />
@@ -410,6 +414,9 @@ const CROP_SIDES = [
 ] as const;
 
 /** Options floating by the selected mark, kept inside the reader. */
+/** Height of the phone's bottom tool bar, which the docked options sit above. */
+const PHONE_BAR = 64;
+
 function Floating({ anchor, root, children }: { anchor: React.RefObject<HTMLDivElement | null>; root: React.RefObject<HTMLDivElement | null>; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -422,6 +429,12 @@ function Floating({ anchor, root, children }: { anchor: React.RefObject<HTMLDivE
     if (a.bottom < r.top || a.top > r.bottom) return setPos(null);
     const h = bar.offsetHeight;
     const w = bar.offsetWidth;
+    if (IS_PHONE) {
+      // A phone has no room to float it next to the box without covering it (and what's
+      // being typed): it docks at the bottom, just above the tool bar and the keyboard.
+      const top = r.bottom - PHONE_BAR - h - 8;
+      return setPos((p) => (p?.left === r.left + 6 && p.top === top ? p : { left: r.left + 6, top }));
+    }
     const gap = 12;
     let top = a.top - h - gap;
     if (top < r.top + 6) top = a.bottom + gap;
@@ -449,7 +462,10 @@ function Floating({ anchor, root, children }: { anchor: React.RefObject<HTMLDivE
       onMouseDown={(e) => {
         if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
       }}
-      className="fixed z-40 flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-1 rounded-xl border border-line bg-elevated p-1 shadow-xl shadow-black/25"
+      className={cx(
+        'fixed z-40 flex max-w-[calc(100vw-1rem)] flex-wrap items-center gap-1 rounded-xl border border-line bg-elevated p-1 shadow-xl shadow-black/25',
+        IS_PHONE && 'anim-rise w-[calc(100vw-0.75rem)] justify-center rounded-2xl p-1.5',
+      )}
       style={pos ?? { left: 0, top: 0, visibility: 'hidden' }}
     >
       {children}

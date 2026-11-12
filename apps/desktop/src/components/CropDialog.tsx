@@ -1,3 +1,4 @@
+import { undoHint } from './ui';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { totalRotation, viewport } from '../lib/geometry';
 import { contentBounds, flatSize, release, renderPage, toUrl, type Pt } from '../lib/imaging';
@@ -220,9 +221,9 @@ export function CropDialog() {
           <p className="mr-auto self-center text-xs text-ink-faint">
             {mode === 'crop'
               ? turn
-                ? 'Lossless: text stays sharp and selectable. Corners the turn uncovers become white. Undo with Ctrl+Z.'
-                : 'Lossless: text stays sharp and selectable. Undo with Ctrl+Z.'
-              : 'The page becomes an image (its text can’t be selected). Undo with Ctrl+Z.'}
+                ? `Lossless: text stays sharp and selectable. Corners the turn uncovers become white. ${undoHint()}`
+                : `Lossless: text stays sharp and selectable. ${undoHint()}`
+              : `The page becomes an image (its text can’t be selected). ${undoHint()}`}
           </p>
           <Button variant="outline" onClick={close}>
             Cancel

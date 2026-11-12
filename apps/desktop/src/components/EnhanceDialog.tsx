@@ -1,3 +1,4 @@
+import { undoHint } from './ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_ENHANCE, canvasOf, ctx2d, enhanceCanvas, release, renderPage, toUrl, type ColorMode, type EnhanceOptions } from '../lib/imaging';
 import { applyEnhance, toolPages } from '../pageTools';
@@ -137,7 +138,7 @@ export function EnhanceDialog() {
       footer={
         <>
           <p className="mr-auto max-w-sm self-center text-xs leading-snug text-ink-faint">
-            Enhanced pages become images at {dpi} DPI (bigger file; text can’t be selected). Undo with Ctrl+Z.
+            Enhanced pages become images at {dpi} DPI (bigger file; text can’t be selected). {undoHint()}
           </p>
           <Button variant="outline" onClick={close}>
             Cancel
@@ -155,7 +156,7 @@ export function EnhanceDialog() {
         </>
       }
     >
-      <div className="grid h-[calc(94vh-140px)] min-h-[440px] grid-cols-[minmax(240px,290px)_minmax(0,1fr)] gap-4">
+      <div className="grid h-[calc(94vh-140px)] min-h-[440px] grid-cols-[minmax(240px,290px)_minmax(0,1fr)] gap-4 max-md:flex max-md:h-auto max-md:min-h-0 max-md:flex-col-reverse">
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto pr-1">
           <div>
             <span className={labelClass}>Colour</span>
@@ -185,7 +186,7 @@ export function EnhanceDialog() {
           </Button>
         </div>
 
-        <div className="flex min-h-0 min-w-0 flex-col gap-2">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2 max-md:h-[52vh] max-md:shrink-0">
           <div className="flex shrink-0 flex-wrap items-center gap-1">
             <IconButton label="Previous page" disabled={index <= 0} onClick={() => setIndex(index - 1)}>
               <ChevronLeftIcon width={15} height={15} />

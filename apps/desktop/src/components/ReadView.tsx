@@ -16,9 +16,14 @@ import { readerPlaces, readerReady } from '../lib/viewTransition';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
 import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
 import { Rulers, startGuideDrag } from './Rulers';
+import { IS_PHONE } from '../lib/phone';
+import { registerTextLayer } from '../lib/textSelection';
+import { haptic } from '../lib/haptics';
 import { MenuList, cx, useDismiss } from './ui';
 
-const PAD = 24; // space around and between pages (px)
+// Space around the pages (px). On a phone the pages use the width, and clear the bars over them.
+const PAD = IS_PHONE ? 6 : 24;
+const PADDING = IS_PHONE ? `64px ${PAD}px 76px` : `${PAD}px`;
 const GAP = 12;
 const ARROW_STEP = 56; // px per ↑/↓, like Acrobat's small scroll
 const MAX_CANVAS_PIXELS = 16_000_000;
@@ -33,6 +38,48 @@ function capture(el: Element, pointerId: number) {
 }
 
 const infoKey = (p: PageRef) => `${p.sourceId}:${p.pageIndex}`;
+
+// ---- fingers on the screen --------------------------------------------------
+// One finger draws; a second one turns the gesture into scrolling and zooming, so whatever
+// the first finger started is dropped.
+const fingers = new Set<number>();
+const onSecondFinger = new Set<() => void>();
+let trackingFingers = false;
+function trackFingers() {
+  if (trackingFingers) return;
+  trackingFingers = true;
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch') return;
+      // A first finger means no others are down. (A lift can go unseen, e.g. when Android's
+      // file dialog takes over mid-tap; a stale finger would turn the next stroke into a pinch.)
+      if (e.isPrimary) fingers.clear();
+      fingers.add(e.pointerId);
+      if (fingers.size > 1) onSecondFinger.forEach((fn) => fn());
+    },
+    true,
+  );
+  const up = (e: PointerEvent) => fingers.delete(e.pointerId);
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+  document.addEventListener('visibilitychange', () => fingers.clear());
+}
+
+/** Erase the marks under a spot on screen, on any page, as part of the undo step `merge`. */
+function eraseAt(x: number, y: number, merge: string) {
+  for (const el of document.elementsFromPoint(x, y)) {
+    const id = el.getAttribute('data-erase-id');
+    const pageId = el.getAttribute('data-erase-page');
+    if (!id || !pageId) continue;
+    el.removeAttribute('data-erase-id'); // once is enough, until it re-renders
+    useStore.getState().setAnnotations(pageId, (list) => list.filter((a) => a.id !== id), merge);
+    haptic.light();
+  }
+}
+
+/** Tools where a finger on the page draws, frames or erases rather than scrolling. */
+const fingerTools: Tool[] = ['pen', 'highlighter', 'line', 'eraser', 'text', 'shape'];
 
 /** A page in the reader, for code following the pointer across pages. */
 export interface PageContext {
@@ -54,6 +101,7 @@ export function ReadView({ doc }: { doc: Doc }) {
   const tool = useStore((s) => s.tool);
   const rulers = useStore((s) => s.rulers) && active;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const pages = doc.pages;
 
@@ -270,6 +318,72 @@ export function ReadView({ doc }: { doc: Doc }) {
     return () => el.removeEventListener('wheel', onWheel);
   }, [zoomAround, docId]);
 
+  // Two-finger pinch on a touch screen. While the fingers move the pages are only scaled as a
+  // picture (cheap, so it follows the fingers smoothly); lifting them applies the real zoom
+  // at the same spot, and the pages re-render sharp.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    let pinch: { dist: number; zoom: number; left: number; top: number; cx: number; cy: number; s: number; mx: number; my: number } | null = null;
+    let raf = 0;
+    const spread = (t: TouchList) => Math.hypot(t[0]!.clientX - t[1]!.clientX, t[0]!.clientY - t[1]!.clientY);
+    const mid = (t: TouchList) => [(t[0]!.clientX + t[1]!.clientX) / 2, (t[0]!.clientY + t[1]!.clientY) / 2] as const;
+    const onStart = (e: TouchEvent) => {
+      const inner = innerRef.current;
+      if (e.touches.length !== 2 || !inner) return;
+      useStore.getState().activate(docId);
+      const r = inner.getBoundingClientRect();
+      const [mx, my] = mid(e.touches);
+      pinch = { dist: Math.max(1, spread(e.touches)), zoom: useStore.getState().zoom, left: r.left, top: r.top, cx: mx - r.left, cy: my - r.top, s: 1, mx, my };
+      inner.style.transformOrigin = '0 0';
+      inner.style.willChange = 'transform';
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const p = pinch;
+      const z = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, (p.zoom * spread(e.touches)) / p.dist));
+      p.s = z / p.zoom;
+      [p.mx, p.my] = mid(e.touches);
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const inner = innerRef.current;
+        if (!inner) return;
+        // Keep the point that was between the fingers under them.
+        inner.style.transform = `translate(${p.mx - p.left - p.cx * p.s}px, ${p.my - p.top - p.cy * p.s}px) scale(${p.s})`;
+      });
+    };
+    const onEnd = (e: TouchEvent) => {
+      const p = pinch;
+      if (!p || e.touches.length >= 2) return;
+      pinch = null;
+      cancelAnimationFrame(raf);
+      const inner = innerRef.current;
+      if (!inner) return;
+      inner.style.transform = `translate(${p.mx - p.left - p.cx * p.s}px, ${p.my - p.top - p.cy * p.s}px) scale(${p.s})`;
+      // Measured while still scaled, so the spot under the fingers stays put.
+      if (Math.abs(p.s - 1) > 0.001) zoomAround(p.zoom * p.s, p.mx, p.my);
+      else {
+        // Two fingers that only moved: scroll by as much.
+        el.scrollLeft -= p.mx - (p.left + p.cx);
+        el.scrollTop -= p.my - (p.top + p.cy);
+      }
+      inner.style.transform = '';
+      inner.style.willChange = '';
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd);
+    el.addEventListener('touchcancel', onEnd);
+    return () => {
+      cancelAnimationFrame(raf);
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+    };
+  }, [zoomAround, docId]);
+
   // ---- keyboard -------------------------------------------------------------
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -380,8 +494,28 @@ export function ReadView({ doc }: { doc: Doc }) {
 
   // ---- hand and pointer tools: drag the page to pan --------------------------
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
+  // The eraser works anywhere in the reader: a drag that starts beside a page still erases
+  // what it passes over (a touch stays with the element it started on).
+  const erasing = useRef<{ merge: string; x: number; y: number } | null>(null);
+  useEffect(() => {
+    trackFingers();
+    const cancel = () => (erasing.current = null);
+    onSecondFinger.add(cancel);
+    return () => {
+      onSecondFinger.delete(cancel);
+    };
+  }, []);
   const onPointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    if (tool === 'eraser' && e.button === 0) {
+      if (e.pointerType === 'touch' && fingers.size > 1) return;
+      erasing.current = { merge: `erase-${newId('g')}`, x: e.clientX, y: e.clientY };
+      capture(scrollRef.current!, e.pointerId);
+      eraseAt(e.clientX, e.clientY, erasing.current.merge);
+      return;
+    }
     if ((tool !== 'hand' && tool !== 'pointer') || e.button !== 0) return;
+    // A finger scrolls the page the phone's own way (with momentum).
+    if (e.pointerType === 'touch') return;
     // A press on text selects it; elsewhere the page pans.
     if (e.target instanceof Element && e.target.closest('.textLayer')) return;
     const el = scrollRef.current!;
@@ -389,19 +523,33 @@ export function ReadView({ doc }: { doc: Doc }) {
     capture(el, e.pointerId);
   };
   const onPointerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    const er = erasing.current;
+    if (er) {
+      // Every few pixels along the way, so a quick swipe doesn't skip a mark.
+      const steps = Math.max(1, Math.ceil(Math.hypot(e.clientX - er.x, e.clientY - er.y) / 6));
+      for (let i = 1; i <= steps; i++) eraseAt(er.x + ((e.clientX - er.x) * i) / steps, er.y + ((e.clientY - er.y) * i) / steps, er.merge);
+      er.x = e.clientX;
+      er.y = e.clientY;
+      return;
+    }
     const p = pan.current;
     if (!p) return;
     const el = scrollRef.current!;
     el.scrollLeft = p.left - (e.clientX - p.x);
     el.scrollTop = p.top - (e.clientY - p.y);
   };
-  const endPan = () => (pan.current = null);
+  const endPan = () => {
+    pan.current = null;
+    erasing.current = null;
+  };
 
   const [menu, setMenu] = useState<{ x: number; y: number; index: number; text: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuRef = useDismiss(!!menu, closeMenu);
   const openMenu = useCallback((e: RMouseEvent, index: number) => {
     e.preventDefault();
+    // On a phone, holding a page means selecting text, not this menu.
+    if (IS_PHONE) return;
     setMenu({ x: e.clientX, y: e.clientY, index, text: window.getSelection()?.toString() ?? '' });
   }, []);
 
@@ -412,15 +560,17 @@ export function ReadView({ doc }: { doc: Doc }) {
       ref={scrollRef}
       tabIndex={-1}
       className={cx('h-full overflow-auto bg-sunken outline-none', tool === 'hand' && 'cursor-grab active:cursor-grabbing')}
-      style={tool === 'eraser' ? { cursor: ERASER_CURSOR } : undefined}
+      // On a phone, one finger scrolls only with the hand; drawing tools scroll with two.
+      style={{ ...(tool === 'eraser' && { cursor: ERASER_CURSOR }), ...(IS_PHONE && { touchAction: fingerTools.includes(tool) ? 'none' : 'pan-x pan-y' }) }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={endPan}
       onPointerCancel={endPan}
     >
       <div
+        ref={innerRef}
         className={cx('mx-auto flex w-fit min-w-full flex-col items-center transition-opacity duration-300', ready ? 'opacity-100' : 'opacity-0')}
-        style={{ padding: PAD, gap: GAP }}
+        style={{ padding: PADDING, gap: GAP }}
       >
         {pages.map((p, i) => (
           <ReaderPage
@@ -651,6 +801,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
         ref(el);
       }}
       data-index={index}
+      data-reader-page={page.id}
       className="relative shrink-0 bg-white shadow-md ring-1 ring-black/10"
       style={{ width, height, zIndex: lifted ? 5 : undefined }}
       onContextMenu={(e) => onMenu(e, index)}
@@ -710,10 +861,19 @@ function PageText({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const read = useOcrLines(source?.id, pageIndex);
+  const unregister = useRef<(() => void) | null>(null);
+  const show = (el: HTMLElement, layer: HTMLElement) => {
+    unregister.current?.();
+    el.replaceChildren(layer);
+    unregister.current = registerTextLayer(layer);
+  };
+  useEffect(() => () => unregister.current?.(), []);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
     if (!visible || !source) {
+      unregister.current?.();
+      unregister.current = null;
       el.replaceChildren();
       return;
     }
@@ -731,7 +891,7 @@ function PageText({
         if (read) {
           // A scan: lay what was read over the words, the way pdf.js lays real text.
           appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation }));
-          if (!cancelled) el.replaceChildren(next);
+          if (!cancelled) show(el, next);
           return;
         }
         layer = new pdfjs.TextLayer({
@@ -740,7 +900,7 @@ function PageText({
           viewport: pdfPage.getViewport({ scale: zoom, rotation }),
         });
         await layer.render();
-        if (!cancelled) el.replaceChildren(next);
+        if (!cancelled) show(el, next);
       } catch {
         /* cancelled or failed; the page still reads fine */
       }
@@ -764,7 +924,7 @@ function PageText({
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   };
-  return <div ref={host} onPointerDown={startSelecting} className={cx('absolute inset-0 overflow-hidden', selectable ? 'page-text' : 'pointer-events-none')} />;
+  return <div ref={host} onPointerDown={startSelecting} className={cx('absolute inset-0 overflow-hidden', selectable && !IS_PHONE ? 'page-text' : 'pointer-events-none')} />;
 }
 
 /**
@@ -858,6 +1018,17 @@ function DrawLayer({
     setRectState(r);
   };
   const svgRef = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    trackFingers();
+    const cancel = () => {
+      if (draftRef.current) setDraft(null);
+      if (rectRef.current) setRect(null);
+    };
+    onSecondFinger.add(cancel);
+    return () => {
+      onSecondFinger.delete(cancel);
+    };
+  }, []);
   const sel = useStore((s) => (s.markSel?.pageId === page.id ? s.markSel : null));
   const snap = useStore((s) => (s.snap?.pageId === page.id ? s.snap : null));
   const lifted = useStore((s) => s.markDrag === page.id);
@@ -887,6 +1058,8 @@ function DrawLayer({
 
   const onDown = (e: RPointerEvent<SVGSVGElement>) => {
     if ((!drawing && !framing) || e.button !== 0) return;
+    // A second finger: it's a scroll or a zoom, not a stroke.
+    if (e.pointerType === 'touch' && fingers.size > 1) return;
     e.preventDefault();
     e.stopPropagation();
     capture(e.currentTarget, e.pointerId);
@@ -998,7 +1171,6 @@ function DrawLayer({
     useStore.getState().setAnnotations(page.id, (list) => [...list, a]);
   };
 
-  const erase = (id: string) => useStore.getState().setAnnotations(page.id, (list) => list.filter((a) => a.id !== id));
 
   const pick = (e: RPointerEvent, a: Annotation) => {
     e.stopPropagation();
@@ -1013,13 +1185,10 @@ function DrawLayer({
   const reachable = tool === 'eraser' || tool === 'pointer' ? saved : tool === 'text' ? saved.filter((a) => a.kind === 'text') : [];
   const hitProps = (a: Annotation) =>
     tool === 'eraser'
-      ? {
-          onPointerDown: (e: RPointerEvent) => {
-            e.stopPropagation();
-            erase(a.id);
-          },
-          onPointerEnter: (e: RPointerEvent) => e.buttons === 1 && erase(a.id),
-        }
+      ? // The page itself erases what's under the pointer as it moves (touch keeps the pointer
+        // on the element it started on, so marks can't erase themselves on enter).
+        // (the reader handles the drag; see `eraseAt`).
+        { 'data-erase-id': a.id, 'data-erase-page': page.id }
       : {
           onPointerDown: (e: RPointerEvent) => e.button === 0 && pick(e, a),
           onPointerEnter: () => setHover(a.id),

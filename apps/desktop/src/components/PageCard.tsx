@@ -5,6 +5,7 @@ import { getThumbnail, renderWidthFor } from '../lib/thumbnails';
 import { useStore } from '../store';
 import { Mark, NumberOverlay, PageSvg, WatermarkOverlay, usePageInfo } from './Annotations';
 import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
+import { IS_PHONE } from '../lib/phone';
 import { cx } from './ui';
 
 /** Lazily render a thumbnail once the element scrolls near the viewport. */
@@ -187,7 +188,8 @@ export const PageCard = memo(function PageCard(props: Props) {
           </span>
         )}
 
-        {/* Hover actions */}
+        {/* Hover actions (not on a phone: there's no hover, and a tap there deleted the page) */}
+        {!IS_PHONE && (
         <div
           className="absolute top-1.5 right-1.5 flex gap-0.5 rounded-md bg-black/70 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100"
           onPointerDown={(e) => e.stopPropagation()}
@@ -213,6 +215,7 @@ export const PageCard = memo(function PageCard(props: Props) {
             </button>
           ))}
         </div>
+        )}
 
         {page.rotation !== 0 && (
           <span className="absolute bottom-2 left-1.5 rounded bg-black/70 px-1 text-xs font-medium text-white">
