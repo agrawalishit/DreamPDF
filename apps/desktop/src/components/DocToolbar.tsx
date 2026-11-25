@@ -3,6 +3,7 @@ import { SHAPES, shapePath } from '@dreampdf/engine';
 import { keyLabel, type ShortcutId } from '../lib/shortcuts';
 import { pickAndInsert } from '../actions';
 import { getActiveDoc, useStore, type Doc, type Tool, type StrokeTool } from '../store';
+import { closeFind, openFind, useFind } from './FindBar';
 import { ColorPicker, NO_COLOR, ThicknessPicker } from './ColorPicker';
 import {
   BookIcon,
@@ -19,6 +20,7 @@ import {
   PlusIcon,
   PointerIcon,
   RulerIcon,
+  SearchIcon,
   ShapesIcon,
   TextBoxIcon,
   FilePlusIcon,
@@ -141,7 +143,7 @@ function PageBox({ doc }: { doc: Doc }) {
         onBlur={() => setText(String(doc.readIndex + 1))}
         className="h-7 w-11 rounded-md border border-line-strong bg-canvas text-center text-[13px] text-ink tabular-nums outline-none focus:border-accent-500"
       />
-      <span className="tabular-nums">/ {doc.pages.length}</span>
+      <span className="whitespace-nowrap tabular-nums">/ {doc.pages.length}</span>
     </label>
   );
 }
@@ -154,6 +156,7 @@ export function DocToolbar({ doc }: { doc: Doc }) {
   const highlightColor = useStore((s) => s.highlightColor);
   const { setView, setTool, setInkColor, setRulers, setShapeStyle } = useStore.getState();
   const reading = doc.view === 'read';
+  const finding = useFind((s) => s.open);
   const current = tool === 'highlighter' ? highlightColor : penColor;
   const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'line';
 
@@ -164,8 +167,8 @@ export function DocToolbar({ doc }: { doc: Doc }) {
           value={doc.view}
           onChange={(v) => setView(v)}
           options={[
-            { value: 'pages', label: <><GridIcon width={15} height={15} /><span className="@max-[34rem]:hidden">Pages</span></> },
-            { value: 'read', label: <><BookIcon width={15} height={15} /><span className="@max-[34rem]:hidden">Read</span></> },
+            { value: 'pages', label: <><GridIcon width={15} height={15} /><span className="@max-[42rem]:hidden">Pages</span></> },
+            { value: 'read', label: <><BookIcon width={15} height={15} /><span className="@max-[42rem]:hidden">Read</span></> },
           ]}
         />
 
@@ -220,6 +223,11 @@ export function DocToolbar({ doc }: { doc: Doc }) {
 
         <div className="min-w-2 flex-1" />
 
+        {doc.pages.length > 0 && (
+          <IconButton label={`Find in this file (${keyLabel('find')})`} pressed={finding && reading} onClick={() => (finding && reading ? closeFind() : openFind())}>
+            <SearchIcon width={17} height={17} />
+          </IconButton>
+        )}
         {reading ? <PageBox doc={doc} /> : <InsertMenu />}
       </div>
     </div>

@@ -1,0 +1,3 @@
+# The OCR alphabets are read line by line: a changed line ending would become part of a character.
+apps/desktop/ocr-models/*.txt -text
+*.onnx binary

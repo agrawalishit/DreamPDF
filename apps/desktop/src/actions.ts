@@ -218,6 +218,25 @@ export async function saveCopy(): Promise<void> {
   if (isTauri()) s.setDocFile(doc.id, where, baseName(where) || suggested);
 }
 
+/**
+ * Share a document (phone: Android's share sheet). An unchanged file goes exactly as it is;
+ * one with changes goes as it looks now, changes included, without saving it.
+ */
+export async function shareDoc(doc: Doc | undefined = getActiveDoc()): Promise<void> {
+  if (!doc || doc.pages.length === 0 || !fileAccess.share) return;
+  const s = useStore.getState();
+  s.setBusy('Getting the file ready…');
+  try {
+    const original = doc.kind === 'file' && !doc.dirty && doc.sourceId ? s.sources.get(doc.sourceId)?.bytes : undefined;
+    const bytes = original ?? (await buildForSave(doc));
+    await fileAccess.share({ name: docFileName(doc), bytes }, `Share "${doc.name}"`);
+  } catch (e) {
+    s.toast('error', errorText(e));
+  } finally {
+    s.setBusy(null);
+  }
+}
+
 /** Save over the document's file (asks once per document), or "save as" if it has none. */
 export async function save(): Promise<void> {
   const doc = getActiveDoc();

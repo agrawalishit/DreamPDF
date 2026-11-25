@@ -23,7 +23,11 @@ export function IconTap({
       aria-label={label}
       disabled={disabled}
       className={cx('relative grid h-11 w-11 shrink-0 place-items-center rounded-full transition-[background-color,transform,opacity] duration-150 active:scale-90 active:bg-hover disabled:opacity-35', tone)}
-      onClick={onClick}
+      onClick={(e) => {
+        // A button inside a tappable row (the ⋯ on a file) must not also tap the row.
+        e.stopPropagation();
+        onClick();
+      }}
     >
       {children}
     </button>

@@ -422,6 +422,33 @@ fn write_file(app: AppHandle, request: Request<'_>, state: tauri::State<'_, File
   Ok(path.to_string_lossy().into_owned())
 }
 
+/// A file to hand to another app (Android's Share): written as `x-name` into DreamPDF's own
+/// cache (`share/`, emptied first so old ones don't pile up), where its FileProvider can
+/// lend it out. Returns the path for `MainActivity.Bridge.shareFile`.
+#[tauri::command]
+fn share_prepare(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+  #[cfg(mobile)]
+  {
+    let name = header(&request, "x-name")?;
+    let file = Path::new(&name).file_name().ok_or("bad file name")?.to_owned();
+    let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("share");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not get the file ready: {e}"))?;
+    let bytes = body(&request)?;
+    if bytes.is_empty() {
+      return Err("Nothing to share: the file came out empty.".into());
+    }
+    let target = dir.join(file);
+    std::fs::write(&target, bytes).map_err(|e| format!("Could not get the file ready: {e}"))?;
+    Ok(target.to_string_lossy().into_owned())
+  }
+  #[cfg(desktop)]
+  {
+    let _ = (app, request);
+    Err("Sharing is only on the phone.".into())
+  }
+}
+
 /// Write `x-name` into an allowed folder `x-dir`, adding " (2)" etc. instead of overwriting.
 #[tauri::command]
 fn write_file_unique(request: Request<'_>, state: tauri::State<'_, FilesState>) -> Result<String, String> {
@@ -573,6 +600,7 @@ pub fn run() {
       show_in_explorer,
       write_file,
       write_file_unique,
+      share_prepare,
       print_system,
       bookmarks::bookmarks_list,
       bookmarks::bookmark_add,

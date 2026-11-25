@@ -9,15 +9,18 @@ import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
 import { isBoxMark } from '../lib/snap';
 import { useOcrLines } from '../lib/ocr';
-import { getPage, getPageInfo, peekThumbnail } from '../lib/thumbnails';
+import { getPage, getPageInfo, holdPage, peekThumbnail } from '../lib/thumbnails';
 import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
 import { Mark, MarkPath, NumberOverlay, PageSvg, WatermarkOverlay, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
+import { SearchHits } from './SearchHits';
+import { useDocTrim } from '../lib/trim';
+import { useReading } from '../lib/reading';
+import { trimSelection } from '../lib/trimSelection';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
 import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
 import { Rulers, startGuideDrag } from './Rulers';
 import { IS_PHONE } from '../lib/phone';
-import { registerTextLayer } from '../lib/textSelection';
 import { haptic } from '../lib/haptics';
 import { MenuList, cx, useDismiss } from './ui';
 
@@ -104,6 +107,10 @@ export function ReadView({ doc }: { doc: Doc }) {
   const innerRef = useRef<HTMLDivElement>(null);
   const pageEls = useRef<(HTMLDivElement | null)[]>([]);
   const pages = doc.pages;
+  // Phone: "fit width" fits the text, the side margins trimmed (lib/trim.ts). Never set on a PC.
+  const trim = useDocTrim(doc.id);
+  // Page colour for reading (phone: normal, sepia or dark; index.css `.tone-*`).
+  const tone = useReading((s) => s.tone);
 
   // ---- page geometry -----------------------------------------------------
   const [infos, setInfos] = useState<Record<string, PageInfo>>({});
@@ -139,8 +146,12 @@ export function ReadView({ doc }: { doc: Doc }) {
     return viewport(info, totalRotation(info, p.rotation));
   });
   const maxWidth = Math.max(1, ...sizes.map((s) => s.width));
-  const live = useRef({ pages, sizes });
-  live.current = { pages, sizes };
+  const live = useRef({ pages, sizes, ready });
+  const trimRef = useRef(trim);
+  trimRef.current = trim;
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  live.current = { pages, sizes, ready };
 
   // ---- navigation ---------------------------------------------------------
   const goTo = useCallback((i: number) => {
@@ -185,7 +196,9 @@ export function ReadView({ doc }: { doc: Doc }) {
       const availW = el.clientWidth - PAD * 2;
       const page = sizes[Math.min(fitPageIndex.current, sizes.length - 1)];
       const z =
-        fit === 'width' || !page ? availW / maxWidth : Math.min(availW / page.width, (el.clientHeight - GAP * 2) / page.height);
+        fit === 'width' || !page
+          ? availW / (maxWidth * (fit === 'width' && trim ? trim.x1 - trim.x0 : 1))
+          : Math.min(availW / page.width, (el.clientHeight - GAP * 2) / page.height);
       const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
       const s = useStore.getState();
       const isActive = s.activeId === doc.id;
@@ -200,7 +213,14 @@ export function ReadView({ doc }: { doc: Doc }) {
     return () => ro.disconnect();
     // sizes are derived from infos
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit, maxWidth, ready, infos]);
+  }, [fit, maxWidth, ready, infos, trim]);
+
+  // Trimmed margins: the text starts at the left edge.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || fit !== 'width' || !trim || !ready) return;
+    el.scrollLeft = trim.x0 * maxWidth * zoom;
+  }, [fit, trim, ready, zoom, maxWidth]);
 
   const fitTo = useCallback((mode: 'width' | 'page') => {
     const i = useStore.getState().docs.find((d) => d.id === useStore.getState().activeId)?.readIndex ?? 0;
@@ -256,7 +276,9 @@ export function ReadView({ doc }: { doc: Doc }) {
     const top = pl && pageEls.current[pl.top];
     if (ready && pl && top) {
       el.scrollTop = top.offsetTop + pl.fy * top.offsetHeight;
-      el.scrollLeft = pl.fx * el.scrollWidth;
+      // Fitting the text's width: sideways, the text starts at the left, wherever it was left.
+      const t = trimRef.current;
+      el.scrollLeft = fitRef.current === 'width' && t ? t.x0 * maxWidth * zoom : pl.fx * el.scrollWidth;
       return;
     }
     if (ready && pending.current !== null) goTo(pending.current);
@@ -439,8 +461,40 @@ export function ReadView({ doc }: { doc: Doc }) {
     apis.set(docId, api);
     api.goTo = goTo;
     api.zoomTo = (z) => zoomAround(z);
+    api.zoomAt = (z, x, y) => zoomAround(z, x, y);
+    api.fitWidthZoom = () => {
+      const el = scrollRef.current;
+      if (!el) return null;
+      const { sizes } = live.current;
+      const w = Math.max(1, ...sizes.map((v) => v.width));
+      return (el.clientWidth - PAD * 2) / (w * (trimRef.current ? trimRef.current.x1 - trimRef.current.x0 : 1));
+    };
     api.fit = fitTo;
     api.scroller = () => scrollRef.current;
+    api.reveal = (pageId, x, y) => {
+      const el = scrollRef.current;
+      const { pages, sizes, ready } = live.current;
+      const i = pages.findIndex((p) => p.id === pageId);
+      const target = pageEls.current[i];
+      if (!el || !target || !sizes[i] || !ready) return false;
+      pending.current = null;
+      place.current = null;
+      // From the layout, not from what's on screen: the reader may still be zooming open.
+      const scale = target.offsetWidth / sizes[i].width;
+      const top = target.offsetTop + y * scale - el.clientHeight * 0.4;
+      const px = target.offsetLeft + x * scale;
+      const seen = px > el.scrollLeft + 24 && px < el.scrollLeft + el.clientWidth - 24;
+      // Nearby spots glide there; far ones jump, so it doesn't scroll through the whole file.
+      const near = Math.abs(top - el.scrollTop) < el.clientHeight * 1.5;
+      el.scrollTo({ top, left: seen ? el.scrollLeft : px - el.clientWidth / 2, behavior: near ? 'smooth' : 'instant' });
+      return true;
+    };
+    // Something outside the reader moves it (the phone's fast-scroll handle, Go to page):
+    // stop holding on to the spot it was opened at.
+    api.release = () => {
+      pending.current = null;
+      place.current = null;
+    };
     const contextOf = (i: number): PageContext | null => {
       const el = pageEls.current[i];
       const { pages, sizes } = live.current;
@@ -559,7 +613,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     <div
       ref={scrollRef}
       tabIndex={-1}
-      className={cx('h-full overflow-auto bg-sunken outline-none', tool === 'hand' && 'cursor-grab active:cursor-grabbing')}
+      className={cx('h-full overflow-auto bg-sunken outline-none', `tone-${tone}`, tool === 'hand' && 'cursor-grab active:cursor-grabbing')}
       // On a phone, one finger scrolls only with the hand; drawing tools scroll with two.
       style={{ ...(tool === 'eraser' && { cursor: ERASER_CURSOR }), ...(IS_PHONE && { touchAction: fingerTools.includes(tool) ? 'none' : 'pan-x pan-y' }) }}
       onPointerDown={onPointerDown}
@@ -687,10 +741,18 @@ function PageGap({ at, height }: { at: number; height: number }) {
 interface ReaderApi {
   goTo: (i: number) => void;
   zoomTo: (z: number) => void;
+  /** Zoom keeping a point on screen where it is. */
+  zoomAt: (z: number, clientX: number, clientY: number) => void;
+  /** The zoom "fit width" would use now (margins trimmed if they are). */
+  fitWidthZoom: () => number | null;
   fit: (mode: 'width' | 'page') => void;
   /** Middle of what's visible of a page, in visible page points. */
   viewCenter: (i: number) => [number, number] | null;
   scroller: () => HTMLDivElement | null;
+  /** Bring a spot on a page (visible points) into view; false while the reader is still opening. */
+  reveal: (pageId: string, x: number, y: number) => boolean;
+  /** Stop re-aligning to the opening spot: the view is being moved from outside. */
+  release: () => void;
   pageContext: (pageId: string) => PageContext | null;
   /** The page at this height on screen, or the nearest one. */
   pageAt: (x: number, y: number) => PageContext | null;
@@ -756,6 +818,10 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
     return () => io.disconnect();
   }, [root]);
 
+  useEffect(() => {
+    if (visible && source) return holdPage(source, page.pageIndex);
+  }, [visible, source, page.pageIndex]);
+
   // Render (debounced while zooming; the old canvas is CSS-scaled meanwhile).
   useEffect(() => {
     const host = canvasHost.current;
@@ -808,6 +874,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
     >
       <Placeholder page={page} info={info} zoom={zoom} />
       <div ref={canvasHost} className="absolute inset-0" />
+      {visible && <SearchHits pageId={page.id} info={info} rotation={rotation} zoom={zoom} />}
       <PageText source={source} pageIndex={page.pageIndex} rotation={rotation} zoom={zoom} visible={visible} selectable={tool === 'pointer'} />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
@@ -821,23 +888,59 @@ const measure = document.createElement('canvas').getContext('2d')!;
 
 /** Invisible spans for text read from a scan, each stretched to cover its line. */
 function appendReadLines(host: HTMLElement, lines: HiddenLine[], vp: { convertToViewportPoint(x: number, y: number): number[]; scale: number }) {
-  for (const line of lines) {
+  lines.forEach((line, n) => {
     const [ax = 0, ay = 0] = vp.convertToViewportPoint(line.x0, line.y0);
     const [bx = 0, by = 0] = vp.convertToViewportPoint(line.x1, line.y1);
     const size = line.height * vp.scale;
-    const span = document.createElement('span');
-    span.textContent = line.text;
-    span.style.fontFamily = 'sans-serif';
+    const angle = Math.atan2(by - ay, bx - ax);
+    const length = Math.hypot(bx - ax, by - ay);
     measure.font = `${size}px sans-serif`;
-    span.style.left = `${ax}px`;
-    span.style.top = `${ay - size * 0.8}px`;
-    span.style.setProperty('--font-height', `${line.height}px`);
-    span.style.setProperty('--scale-x', String(Math.hypot(bx - ax, by - ay) / Math.max(1, measure.measureText(line.text).width)));
-    span.style.setProperty('--rotate', `${Math.atan2(by - ay, bx - ax)}rad`);
-    const br = document.createElement('br');
-    br.setAttribute('role', 'presentation');
-    host.append(span, br);
-  }
+    const add = (text: string, from: number, to: number) => {
+      const span = document.createElement('span');
+      span.textContent = text;
+      span.style.fontFamily = 'sans-serif';
+      // Turned about its top-left corner, so that corner is above the baseline along the line's own up.
+      span.style.left = `${ax + (bx - ax) * from + Math.sin(angle) * size * 0.8}px`;
+      span.style.top = `${ay + (by - ay) * from - Math.cos(angle) * size * 0.8}px`;
+      span.style.setProperty('--font-height', `${line.height}px`);
+      span.style.setProperty('--scale-x', String((length * (to - from)) / Math.max(1, measure.measureText(text).width)));
+      span.style.setProperty('--rotate', `${angle}rad`);
+      host.append(span);
+    };
+    // Word by word, each over its own place, with the space up to the next.
+    const words = line.words ?? [];
+    if (!words.length) add(line.text, 0, 1);
+    words.forEach((w, i) => {
+      const next = words[i + 1];
+      add(next ? `${w.text} ` : w.text, w.from, next ? next.from : w.to);
+    });
+    // Pieces of one row stay on one line when copied, with a tab between a table's cells (so
+    // they land in columns in Excel). It fills the gap, so the selection has no holes.
+    const after = lines[n + 1];
+    if (after && onSameRow(line, after)) {
+      const [cx = 0, cy = 0] = vp.convertToViewportPoint(after.x0, after.y0);
+      const gap = Math.hypot(cx - bx, cy - by);
+      add(gap > size * 1.5 ? '\t' : ' ', 1, 1);
+      const span = host.lastElementChild as HTMLElement;
+      span.style.setProperty('--scale-x', '1');
+      span.style.width = `${gap}px`;
+      span.style.overflow = 'hidden';
+      span.style.pointerEvents = 'none';
+    } else {
+      const br = document.createElement('br');
+      br.setAttribute('role', 'presentation');
+      host.append(br);
+    }
+  });
+}
+
+/** The next line carries straight on from this one, at the same level. */
+function onSameRow(a: HiddenLine, b: HiddenLine) {
+  const len = Math.hypot(a.x1 - a.x0, a.y1 - a.y0) || 1;
+  const [ux, uy] = [(a.x1 - a.x0) / len, (a.y1 - a.y0) / len];
+  const along = (b.x0 - a.x1) * ux + (b.y0 - a.y1) * uy;
+  const across = Math.abs((b.y0 - a.y1) * ux - (b.x0 - a.x1) * uy);
+  return along > 0 && across < Math.min(a.height, b.height) * 0.6;
 }
 
 /**
@@ -861,19 +964,10 @@ function PageText({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const read = useOcrLines(source?.id, pageIndex);
-  const unregister = useRef<(() => void) | null>(null);
-  const show = (el: HTMLElement, layer: HTMLElement) => {
-    unregister.current?.();
-    el.replaceChildren(layer);
-    unregister.current = registerTextLayer(layer);
-  };
-  useEffect(() => () => unregister.current?.(), []);
   useEffect(() => {
     const el = host.current;
     if (!el) return;
     if (!visible || !source) {
-      unregister.current?.();
-      unregister.current = null;
       el.replaceChildren();
       return;
     }
@@ -888,19 +982,15 @@ function PageText({
         next.style.setProperty('--total-scale-factor', String(zoom));
         next.style.setProperty('--scale-round-x', '1px');
         next.style.setProperty('--scale-round-y', '1px');
-        if (read) {
-          // A scan: lay what was read over the words, the way pdf.js lays real text.
-          appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation }));
-          if (!cancelled) show(el, next);
-          return;
-        }
         layer = new pdfjs.TextLayer({
           textContentSource: pdfPage.streamTextContent({ includeMarkedContent: true }),
           container: next,
           viewport: pdfPage.getViewport({ scale: zoom, rotation }),
         });
         await layer.render();
-        if (!cancelled) show(el, next);
+        // A scan: lay what was read over the words, the way pdf.js lays real text.
+        if (read) appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation }));
+        if (!cancelled) el.replaceChildren(next);
       } catch {
         /* cancelled or failed; the page still reads fine */
       }
@@ -924,7 +1014,14 @@ function PageText({
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   };
-  return <div ref={host} onPointerDown={startSelecting} className={cx('absolute inset-0 overflow-hidden', selectable && !IS_PHONE ? 'page-text' : 'pointer-events-none')} />;
+  // A double-click takes the word without the space after it: at once, and again on release,
+  // because dragging on from a double-click selects whole words.
+  const trimWord = (e: RMouseEvent) => {
+    if (e.button !== 0 || e.detail < 2) return;
+    setTimeout(trimSelection);
+    window.addEventListener('mouseup', trimSelection, { once: true });
+  };
+  return <div ref={host} onPointerDown={startSelecting} onMouseDown={trimWord} className={cx('absolute inset-0 overflow-hidden', selectable && !IS_PHONE ? 'page-text' : 'pointer-events-none')} />;
 }
 
 /**

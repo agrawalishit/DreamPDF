@@ -1,16 +1,30 @@
 import {
   BlendMode,
   LineCapStyle,
+  PDFArray,
   PDFDocument,
+  PDFName,
+  PDFNumber,
+  PDFOperator,
+  PDFOperatorNames,
   StandardFonts,
+  TextRenderingMode,
+  beginText,
   degrees,
+  endText,
+  popGraphicsState,
+  pushGraphicsState,
   rgb,
+  setFontAndSize,
+  setTextMatrix,
+  setTextRenderingMode,
   type PDFFont,
   type PDFImage,
   type PDFPage,
 } from '@cantoo/pdf-lib';
 import {
   DEFAULT_IMAGE_MARGIN,
+  HIDDEN_TEXT_TAG,
   HIGHLIGHTER_OPACITY,
   type Annotation,
   type ExportOptions,
@@ -183,21 +197,46 @@ async function drawImageMark(page: PDFPage, a: Annotation, embed: (img: MarkImag
   drawOutline(page, a, a.image.radius * Math.min(f.width, f.height), a.image.opacity);
 }
 
-/** Text that can't be seen but can be searched and copied, over the words it was read from. */
+/**
+ * Text that can't be seen but can be searched and copied, over the words it was read from. Each
+ * line is one run of text at one size, and spacing puts each word where it was. (Stretching each
+ * word over its place, or drawing words on their own, makes pdf.js take the words of a slanting
+ * line for separate lines.)
+ */
 async function drawHiddenText(page: PDFPage, lines: HiddenLine[], font: (id: FontId) => Promise<PDFFont>): Promise<void> {
+  const inter = await font('inter');
+  const name = page.node.newFontDictionary(inter.name, inter.ref);
+  page.pushOperators(PDFOperator.of(PDFOperatorNames.BeginMarkedContent, [PDFName.of(HIDDEN_TEXT_TAG)]), pushGraphicsState(), setTextRenderingMode(TextRenderingMode.Invisible));
   for (const line of lines) {
-    const { text, em } = fontText(line.text, 'inter');
-    const length = Math.hypot(line.x1 - line.x0, line.y1 - line.y0);
-    if (!text.trim() || em <= 0 || length <= 0) continue;
-    page.drawText(text, {
-      x: line.x0,
-      y: line.y0,
-      size: length / em,
-      font: await font('inter'),
-      opacity: 0,
-      rotate: degrees((Math.atan2(line.y1 - line.y0, line.x1 - line.x0) * 180) / Math.PI),
+    const [dx, dy] = [line.x1 - line.x0, line.y1 - line.y0];
+    const length = Math.hypot(dx, dy);
+    const words = (line.words?.length ? line.words : [{ text: line.text, from: 0, to: 1 }])
+      .map((w) => ({ ...fontText(w.text, 'inter'), from: w.from * length, to: w.to * length }))
+      .filter((w) => w.text.trim() && w.em > 0 && w.to > w.from);
+    if (!words.length) continue;
+    // The size that fills the line, or smaller so that words don't run into each other.
+    const space = fontText(' ', 'inter').em;
+    const fill = (words.at(-1)!.to - words[0]!.from) / words.reduce((n, w, i) => n + w.em + (i ? space : 0), 0);
+    const fits = Math.min(...words.map((w, i) => (i < words.length - 1 ? (words[i + 1]!.from - w.from) / (w.em + space) : fill)));
+    const size = words.length === 1 ? fill : Math.max(0.7 * fill, Math.min(fill, fits));
+    const run = PDFArray.withContext(page.doc.context);
+    words.forEach((w, i) => {
+      const next = words[i + 1];
+      run.push(inter.encodeText(next ? `${w.text} ` : w.text));
+      // In thousandths of the size, backwards.
+      if (next) run.push(PDFNumber.of(-((next.from - w.from) / size - w.em - space) * 1000));
     });
+    const [cos, sin] = [dx / length, dy / length];
+    const from = words[0]!.from;
+    page.pushOperators(
+      beginText(),
+      setFontAndSize(name, size),
+      setTextMatrix(cos, sin, -sin, cos, line.x0 + cos * from, line.y0 + sin * from),
+      PDFOperator.of(PDFOperatorNames.ShowTextAdjusted, [run]),
+      endText(),
+    );
   }
+  page.pushOperators(popGraphicsState(), PDFOperator.of(PDFOperatorNames.EndMarkedContent));
 }
 
 /** A shape, along the box's own axes. */

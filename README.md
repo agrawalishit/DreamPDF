@@ -2,7 +2,9 @@
 
 A fully offline PDF toolbox for Windows. Your files never leave your computer.
 
-Merge, split, extract, delete, reorder and rotate pages, add page numbers, turn images into pages, crop and straighten, enhance scans for printing, compress, lock and unlock with a password, and mark up pages with a pen, highlighter, text boxes and pictures.
+Merge, split, extract, delete, reorder and rotate pages, add page numbers and watermarks, turn images into pages and pages into images, crop and straighten, enhance scans for printing, compress, lock and unlock with a password, print, read two files side by side, and mark up pages with a pen, highlighter, shapes, text boxes and pictures.
+
+Scans, photos and readable handwriting (English letters) are read automatically, so you can search (Ctrl+F), select and copy their text. Saved PDFs keep it.
 
 ## Install
 
@@ -16,7 +18,7 @@ The only thing DreamPDF does online is check GitHub for a new version. That chec
 
 ## Credits
 
-Reading text from scans uses [Tesseract](https://github.com/tesseract-ocr/tesseract) through [tesseract.js](https://github.com/naptha/tesseract.js) (Apache 2.0), bundled with the app so it works offline.
+Reading text from scans uses [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)'s PP-OCRv6 models (Apache 2.0; the alphabet is cut down, see `scripts/make-ocr-models.py`) on [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT), bundled with the app so it works offline.
 
 ## Development
 

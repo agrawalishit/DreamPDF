@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IS_PHONE } from '../lib/phone';
 import { useHaptics } from '../lib/haptics';
+import { useTrim } from '../lib/trim';
 import { getVersion } from '@tauri-apps/api/app';
 import type { ImageFit } from '@dreampdf/engine';
 import { THEMES, getThemeSetting, setThemeSetting, type ThemeName, type ThemeSetting } from '../lib/theme';
@@ -134,6 +135,30 @@ function HapticsSection() {
         <span className="flex-1">
           <span className="block text-[13px] font-medium text-ink">Haptics</span>
           <span className="block text-xs text-ink-muted">A light tap from the phone when you pick a tool, hold a page, copy text and more.</span>
+        </span>
+        <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-accent-600' : 'bg-tile')}>
+          <span className={cx('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left]', on ? 'left-6' : 'left-1')} />
+        </span>
+      </button>
+    </Section>
+  );
+}
+
+/** Phone only: "fit width" fits the text, with the white side margins left out. */
+function TrimSection() {
+  const on = useTrim((s) => s.on);
+  const set = useTrim((s) => s.set);
+  return (
+    <Section title="Reading">
+      <button
+        role="switch"
+        aria-checked={on}
+        className="flex w-full items-center gap-3 rounded-lg border border-line p-3 text-left"
+        onClick={() => set(!on)}
+      >
+        <span className="flex-1">
+          <span className="block text-[13px] font-medium text-ink">Trim white margins</span>
+          <span className="block text-xs text-ink-muted">Pages fill the screen with their text, so it reads bigger. Turn off to always see the whole page width.</span>
         </span>
         <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-accent-600' : 'bg-tile')}>
           <span className={cx('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left]', on ? 'left-6' : 'left-1')} />
@@ -288,6 +313,7 @@ export function SettingsDialog() {
             <MarginPicker value={imageMargin} disabled={imageFit !== 'a4'} onChange={(m) => applyImageFit(imageFit, m)} />
           </div>
         </Section>
+        {IS_PHONE && <TrimSection />}
         {IS_PHONE && <HapticsSection />}
         {/* Windows-only settings. */}
         {isTauri() && !IS_PHONE && <DefaultAppSection />}

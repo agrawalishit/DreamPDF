@@ -65,6 +65,39 @@ export async function getPage(source: Source, pageIndex: number) {
   return (await getDoc(source)).getPage(pageIndex + 1);
 }
 
+// ---- decoded pictures -----------------------------------------------------------
+// pdf.js keeps a page's decoded pictures after drawing it, for good: tens of MB for every
+// scanned page ever shown. They're only worth keeping while the page is on screen, where
+// zooming draws it again.
+
+const held = new Map<string, number>();
+
+/** Keep a page's decoded pictures while it's on screen. Returns how to let go. */
+export function holdPage(source: Source, pageIndex: number): () => void {
+  const key = `${source.id}:${pageIndex}`;
+  held.set(key, (held.get(key) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const n = held.get(key)! - 1;
+    if (n > 0) held.set(key, n);
+    else {
+      held.delete(key);
+      tidyPage(source, pageIndex);
+    }
+  };
+}
+
+/** Let go of a page's decoded pictures, unless it's on screen. */
+export function tidyPage(source: Source, pageIndex: number) {
+  if (held.has(`${source.id}:${pageIndex}`) || !docs.has(source.id)) return;
+  getPage(source, pageIndex)
+    // Someone may have started showing it meanwhile. (Mid-drawing, pdf.js waits for the end.)
+    .then((page) => !held.has(`${source.id}:${pageIndex}`) && page.cleanup())
+    .catch(() => undefined);
+}
+
 /** Page box + own rotation (cached). */
 export function getPageInfo(source: Source, pageIndex: number): Promise<PageInfo> {
   const key = `${source.id}:${pageIndex}`;
@@ -109,6 +142,7 @@ async function renderPdfPage(source: Source, pageIndex: number, width: number): 
   await page.render({ canvas, viewport }).promise;
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
   canvas.width = canvas.height = 0; // free GPU memory promptly
+  tidyPage(source, pageIndex);
   if (!blob) throw new Error('render failed');
   return URL.createObjectURL(blob);
 }

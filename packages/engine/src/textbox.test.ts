@@ -4,7 +4,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { exportPdf } from './export';
 import { TEXT_LINE_HEIGHT, TEXT_MAX_SIZE, TEXT_MIN_SIZE, fontText, layoutTextBox, layoutWatermark, placeWatermark, registerTextFonts, textBoxHeightFor, type FontId } from './textbox';
-import { DEFAULT_WATERMARK } from './types';
+import { DEFAULT_WATERMARK, HIDDEN_TEXT_TAG } from './types';
 import { SHAPES, shapePath } from './shapes';
 import type { Annotation, PageRef, Source, TextContent } from './types';
 import { pagesOfSource } from './workspace';
@@ -135,7 +135,24 @@ describe('text read from scans', () => {
     expect(item.transform[4]).toBeCloseTo(50, 0);
     expect(item.transform[5]).toBeCloseTo(300, 0);
     expect(item.width).toBeCloseTo(200, 0);
-    expect((await page.getOperatorList()).fnArray).toContain(pdfjs.OPS.setGState);
+    expect((await page.getOperatorList()).fnArray).toContain(pdfjs.OPS.setTextRenderingMode);
+  });
+
+  it('puts each word in its own place, marked as read', async () => {
+    const doc = await PDFDocument.create();
+    doc.addPage([400, 500]);
+    const s: Source = { id: 's', kind: 'pdf', name: 's.pdf', bytes: await doc.save(), pageCount: 1 };
+    const line = { text: 'Ohm law', x0: 50, y0: 300, x1: 250, y1: 300, height: 14, words: [{ text: 'Ohm', from: 0, to: 0.2 }, { text: 'law', from: 0.5, to: 1 }] };
+    line.y1 = 296; // a slanting line is still one line
+    const out = await exportPdf(new Map([[s.id, s]]), pagesOfSource(s), { hiddenText: () => [line] });
+    const page = await (await pdfjs.getDocument({ data: out.slice() }).promise).getPage(1);
+    const { items } = await page.getTextContent({ includeMarkedContent: true });
+    expect(items.some((i) => 'tag' in i && i.tag === HIDDEN_TEXT_TAG)).toBe(true);
+    const all = items.filter((i) => 'str' in i) as { str: string; transform: number[]; width: number; hasEOL: boolean }[];
+    expect(all.map((i) => i.str).join('')).toBe('Ohm law');
+    expect(all.slice(0, -1).some((i) => i.hasEOL)).toBe(false);
+    expect(all.find((i) => i.str.startsWith('Ohm'))!.transform[4]).toBeCloseTo(50, 0);
+    expect(all.at(-1)!.transform[4]! + all.at(-1)!.width).toBeGreaterThan(200);
   });
 
   it('leaves out characters the font lacks', () => {

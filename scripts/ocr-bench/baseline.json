@@ -1,0 +1,188 @@
+{
+ "letter clean": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter bad photo": {
+  "confidence": 100,
+  "chars": 99,
+  "words": 91,
+  "extra": 3
+ },
+ "invoice clean": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "invoice photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "invoice bad photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "questions clean": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "questions photo": {
+  "confidence": 99,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "questions bad photo": {
+  "confidence": 97,
+  "chars": 98,
+  "words": 91,
+  "extra": 3
+ },
+ "letter sans": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter mono": {
+  "confidence": 99,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter small (about 7 pt)": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 96,
+  "extra": 1
+ },
+ "letter low resolution": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 96,
+  "extra": 1
+ },
+ "letter shadow": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 95,
+  "extra": 1
+ },
+ "letter tilted 3": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter tilted 8": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter sideways": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter upside down": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter white on black": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 96,
+  "extra": 1
+ },
+ "letter light grey ink": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 95,
+  "extra": 1
+ },
+ "letter coloured paper": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "two columns": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "two columns photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter tilted 15": {
+  "confidence": 99,
+  "chars": 97,
+  "words": 96,
+  "extra": 0
+ },
+ "letter sideways left": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "letter sideways photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "dense page": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "table": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "table photo": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "two columns tilted 5": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ },
+ "columns under a title": {
+  "confidence": 100,
+  "chars": 100,
+  "words": 100,
+  "extra": 0
+ }
+}

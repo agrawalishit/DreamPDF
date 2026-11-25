@@ -354,6 +354,20 @@ export const ZoomIcon = (p: P) => (
     <rect x="14" y="14" width="7" height="7" rx="1" />
   </svg>
 );
+export const ShareIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="18" cy="5" r="2.5" />
+    <circle cx="6" cy="12" r="2.5" />
+    <circle cx="18" cy="19" r="2.5" />
+    <path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5" />
+  </svg>
+);
+export const SearchIcon = (p: P) => (
+  <svg {...base(p)}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4" />
+  </svg>
+);
 export const ChevronLeftIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="m15 18-6-6 6-6" />

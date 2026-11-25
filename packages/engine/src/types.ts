@@ -216,7 +216,12 @@ export interface HiddenLine {
   y1: number;
   /** In points. */
   height: number;
+  /** Where each word is along the line, 0-1, when known. */
+  words?: { text: string; from: number; to: number }[];
 }
+
+/** Marks DreamPDF's hidden text in a saved PDF, so the page isn't read again. */
+export const HIDDEN_TEXT_TAG = 'DreamPDFText';
 
 export interface ExportOptions {
   imageFit?: ImageFit;

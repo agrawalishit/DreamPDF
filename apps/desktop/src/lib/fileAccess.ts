@@ -68,6 +68,8 @@ export interface FileAccess {
   bookmarks?: Bookmarks;
   /** Show a file in the system's file manager, selected. */
   reveal?(path: string): Promise<void>;
+  /** Hand a file to another app (phone: the share sheet); `title` heads the sheet. */
+  share?(file: OutputFile, title: string): Promise<void>;
 }
 
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'];
@@ -75,6 +77,25 @@ export const ACCEPTED_EXTENSIONS = ['pdf', ...IMAGE_EXTENSIONS];
 const extensionsFor = (imagesOnly?: boolean) => (imagesOnly ? IMAGE_EXTENSIONS : ACCEPTED_EXTENSIONS);
 
 export const isTauri = (): boolean => '__TAURI_INTERNALS__' in window;
+
+declare global {
+  interface Window {
+    /** Added by MainActivity on Android (see MainActivity.Bridge). */
+    DreamPdfAndroid?: {
+      takeLinks(): string;
+      pickDocuments?(): void;
+      keep?(link: string): boolean;
+      keepAwake?(on: boolean): void;
+      shareFile?(path: string, mime: string, title: string): boolean;
+      isKept?(link: string): boolean;
+      release?(link: string): void;
+    };
+    /** MainActivity calls this when a file arrives while DreamPDF is already running. */
+    __dreampdfIntent?: () => void;
+    /** MainActivity answers `pickDocuments` through this. */
+    __dreampdfPicked?: (links: string[]) => void;
+  }
+}
 
 /**
  * File bytes for a write command. Raw on the desktop; on Android the web view can't hand raw
@@ -104,6 +125,20 @@ const tauriFileAccess: FileAccess = {
   reveal: (path) => invoke('show_in_explorer', { path }),
 
   async pickFiles(opts) {
+    // Android: the document picker, whose links DreamPDF can keep, so Recent reopens them
+    // after a restart. (Pictures still come from the photo picker.)
+    const bridge = window.DreamPdfAndroid;
+    if (bridge?.pickDocuments && !opts?.imagesOnly) {
+      const links = await new Promise<string[]>((resolve) => {
+        window.__dreampdfPicked = (l) => {
+          delete window.__dreampdfPicked;
+          resolve(l);
+        };
+        bridge.pickDocuments!();
+      });
+      if (!links.length) return [];
+      return readOpened(await invoke<OpenedFile[]>('allow_links', { links }));
+    }
     return readOpened(await invoke<OpenedFile[]>('pick_files', { imagesOnly: !!opts?.imagesOnly }));
   },
 
@@ -140,6 +175,15 @@ const tauriFileAccess: FileAccess = {
   },
 
   readOpened,
+
+  // Android's share sheet (WhatsApp, Gmail, Drive, Nearby Share…): the bytes go to DreamPDF's
+  // cache, and the receiving app is lent just that file.
+  share: window.DreamPdfAndroid?.shareFile
+    ? async (file, title) => {
+        const path = await invoke<string>('share_prepare', await payload(file.bytes), { headers: { 'x-name': encodeURIComponent(file.name) } });
+        if (!window.DreamPdfAndroid!.shareFile!(path, 'application/pdf', title)) throw new Error("Couldn't open the share menu.");
+      }
+    : undefined,
 
   bookmarks: {
     list: () => invoke<Bookmark[]>('bookmarks_list'),

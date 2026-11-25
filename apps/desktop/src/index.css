@@ -522,21 +522,42 @@ textarea {
   -webkit-user-select: none !important;
 }
 
-/* Smooth selection over the gaps between words (lib/textSelection.ts, as in pdf.js's viewer). */
-.textLayer .endOfContent {
-  display: block;
+/* ---- Page colour for reading (phone setting; the file itself is unchanged) ----
+   Dark: the page is inverted and its hues turned back, so black text becomes light on a
+   soft dark page (not pure black) and colours stay roughly what they were. Ink, highlights
+   and search matches are on the page, so they turn with it. Sepia: a warm paper tone
+   multiplied over the page, so white becomes cream and black stays black. */
+.tone-dark [data-reader-page] {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+.tone-sepia [data-reader-page]::after {
+  content: '';
   position: absolute;
-  inset: 100% 0 0;
-  z-index: 0;
-  cursor: default;
-  user-select: none;
+  inset: 0;
+  pointer-events: none;
+  background: #f4e8d0;
+  mix-blend-mode: multiply;
 }
-.textLayer.selecting {
-  pointer-events: auto;
+
+/* ---- Search matches in the reader (on white pages, so fixed colours) --------- */
+.search-hit {
+  fill: rgb(250 204 21 / 0.45);
+  mix-blend-mode: multiply;
 }
-.textLayer.selecting .endOfContent {
-  top: 0;
-  pointer-events: auto;
+.search-hit-current {
+  fill: rgb(249 115 22 / 0.55);
+  stroke: rgb(234 88 12);
+  stroke-width: 1.5px;
+  mix-blend-mode: multiply;
+  animation: dp-hit 260ms var(--ease-out) both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@keyframes dp-hit {
+  from {
+    transform: scale(1.35);
+    opacity: 0.4;
+  }
 }
 
 /* ---- Motion: short, soft, decelerating (Apple-like) ------------------------ */

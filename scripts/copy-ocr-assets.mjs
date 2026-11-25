@@ -1,21 +1,25 @@
-// Copies the OCR engine and its English data into the app, so nothing is ever fetched from the
+// Copies the OCR engine and its models into the app, so nothing is ever fetched from the
 // internet. Runs before `dev` and `build`; the copies are git-ignored.
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const models = join(root, 'apps/desktop/ocr-models');
+const ort = join(root, 'node_modules/onnxruntime-web/dist');
 const out = join(root, 'apps/desktop/public/ocr');
 mkdirSync(out, { recursive: true });
 
-const from = (pkg, file) => join(dirname(require.resolve(`${pkg}/package.json`, { paths: [join(root, 'node_modules/tesseract.js')] })), file);
+// The PC reads with the small models and the phone with the tiny ones. Tauri says which it's
+// building for; in the browser either may be wanted.
+const platform = process.env.TAURI_ENV_PLATFORM;
+const unused = platform === 'windows' ? /-tiny\./ : platform === 'android' ? /-small\./ : /^$/;
+
 const files = [
-  [join(root, 'node_modules/tesseract.js/dist/worker.min.js'), 'worker.min.js'],
-  [from('tesseract.js-core', 'tesseract-core-relaxedsimd-lstm.wasm.js'), 'tesseract-core-relaxedsimd-lstm.wasm.js'],
-  [from('tesseract.js-core', 'tesseract-core-simd-lstm.wasm.js'), 'tesseract-core-simd-lstm.wasm.js'],
-  [from('tesseract.js-core', 'tesseract-core-lstm.wasm.js'), 'tesseract-core-lstm.wasm.js'],
-  [join(root, 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'), 'eng.traineddata.gz'],
+  ...readdirSync(models).filter((f) => /\.(onnx|txt)$/.test(f) && !unused.test(f)).map((f) => join(models, f)),
+  join(ort, 'ort-wasm-simd-threaded.mjs'),
+  join(ort, 'ort-wasm-simd-threaded.wasm'),
 ];
-for (const [source, name] of files) copyFileSync(source, join(out, name));
+const names = new Set(files.map((f) => f.replace(/^.*[\\/]/, '')));
+for (const old of readdirSync(out)) if (!names.has(old)) rmSync(join(out, old));
+for (const f of files) copyFileSync(f, join(out, f.replace(/^.*[\\/]/, '')));

@@ -12,6 +12,7 @@ import { comboOf, matches } from './lib/shortcuts';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
 import { actionTargets, getActiveDoc, useActiveDoc, useStore } from './store';
 import { DocToolbar } from './components/DocToolbar';
+import { FindBar, findStep, openFind } from './components/FindBar';
 import { CompressDialog } from './components/CompressDialog';
 import { ImagesToPdfDialog, PdfToImagesDialog } from './components/ConvertDialogs';
 import { CropDialog } from './components/CropDialog';
@@ -74,6 +75,13 @@ function useShortcuts() {
       if (is('fullscreen')) {
         e.preventDefault();
         toggleFullscreen();
+        return;
+      }
+      // Finding works from anywhere, including the find bar itself.
+      if (!IS_PHONE && !s.dialog && !s.busy && !s.drag && (is('find') || is('findNext') || is('findPrev'))) {
+        e.preventDefault();
+        if (is('find')) openFind();
+        else findStep(is('findNext') ? 1 : -1);
         return;
       }
       // Saving still works while typing in a text box.
@@ -396,6 +404,7 @@ export function App() {
                 <SelectionBar />
               </ViewPane>
             )}
+            {doc && <FindBar doc={doc} />}
             {doc && dragging && <DropOverlay />}
             <SplitDropPreview />
           </div>

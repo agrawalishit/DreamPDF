@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { SHAPES, shapePath } from '@dreampdf/engine';
-import { save } from '../../actions';
+import { save, shareDoc } from '../../actions';
+import { fileAccess } from '../../lib/fileAccess';
 import { haptic } from '../../lib/haptics';
 import { useOcrPending } from '../../lib/ocr';
 import { usePhone, useBackLayer } from '../../lib/phone';
@@ -23,6 +24,8 @@ import {
   RedoIcon,
   RotateRightIcon,
   SaveIcon,
+  SearchIcon,
+  ShareIcon,
   ShapesIcon,
   TextBoxIcon,
   ToolsIcon,
@@ -31,6 +34,11 @@ import {
 } from '../icons';
 import { cx } from '../ui';
 import { IconTap, Sheet, ToolTile } from './parts';
+import { BackChip, FastScroll, GoToPage, noteSpot, useJump } from './Navigate';
+import { SearchBar, SearchTop, clearSearch } from './Search';
+import { smartZoom } from './SmartZoom';
+import { measureTrim } from '../../lib/trim';
+import { keepAwakeWhileReading, useReading, type PageTone } from '../../lib/reading';
 import { GROUPS, PHONE_TOOLS, toolById } from './tools';
 import { TextSelectionBar, TextSelectionLayer, clearTextSelection, followFinger, startTextSelection, useTextSel } from './TextSelect';
 
@@ -38,24 +46,62 @@ import { TextSelectionBar, TextSelectionLayer, clearTextSelection, followFinger,
 export function FileScreen({ doc }: { doc: Doc }) {
   const bars = usePhone((s) => s.bars);
   const [tools, setTools] = useState(false);
+  const [goTo, setGoTo] = useState(false);
   const reading = doc.view === 'read' && doc.pages.length > 0;
-  const shown = bars || !reading;
+  const [searchOpen, setSearching] = useState(false);
+  const searching = searchOpen && reading;
+  const shown = bars || !reading || searching;
+  const closeSearch = () => {
+    clearSearch();
+    setSearching(false);
+  };
+  useBackLayer(searching, closeSearch);
+  // The screen stays on while reading, if that's wanted (lib/reading.ts).
+  const awake = useReading((r) => r.awake);
+  useEffect(() => (reading && awake ? keepAwakeWhileReading() : undefined), [reading, awake]);
+  // Leaving the file (or the reader) ends the search.
+  useEffect(
+    () => () => {
+      clearSearch();
+      setSearching(false);
+    },
+    [doc.id],
+  );
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-sunken">
-      <TopBar doc={doc} reading={reading} shown={shown} />
-      <div className="relative min-h-0 flex-1">{reading ? <PhoneReader doc={doc} /> : <PageGrid />}</div>
-      {reading ? <ReaderBar shown={shown} onTools={() => setTools(true)} /> : <PagesBar doc={doc} onTools={() => setTools(true)} />}
+      {searching ? (
+        <SearchTop doc={doc} onClose={closeSearch} />
+      ) : (
+        <TopBar
+          doc={doc}
+          reading={reading}
+          shown={shown}
+          onGoTo={() => setGoTo(true)}
+          onSearch={() => {
+            // Closing the search offers "Back to page N" if it moved the reader.
+            noteSpot(doc);
+            setSearching(true);
+          }}
+        />
+      )}
+      <div className="relative min-h-0 flex-1">
+        {reading ? <PhoneReader key={doc.id} doc={doc} /> : <PageGrid />}
+        {reading && <FastScroll doc={doc} />}
+        {reading && !searching && <BackChip doc={doc} raised={shown} />}
+      </div>
+      {searching ? <SearchBar /> : reading ? <ReaderBar shown={shown} onTools={() => setTools(true)} /> : <PagesBar doc={doc} onTools={() => setTools(true)} />}
       {reading && <TextSelectionLayer />}
       {reading && <TextSelectionBar />}
-      {tools && <ToolsSheet onClose={() => setTools(false)} />}
+      {tools && <ToolsSheet reading={reading} onClose={() => setTools(false)} />}
+      {goTo && <GoToPage doc={doc} onClose={() => setGoTo(false)} />}
     </div>
   );
 }
 
 // ---- top bar ------------------------------------------------------------------
 
-function TopBar({ doc, reading, shown }: { doc: Doc; reading: boolean; shown: boolean }) {
+function TopBar({ doc, reading, shown, onGoTo, onSearch }: { doc: Doc; reading: boolean; shown: boolean; onGoTo: () => void; onSearch: () => void }) {
   const s = useStore.getState();
   const selecting = usePhone((p) => p.selecting);
   const selected = useStore((st) => st.selected.size);
@@ -92,34 +138,72 @@ function TopBar({ doc, reading, shown }: { doc: Doc; reading: boolean; shown: bo
       <IconTap label="Back to files" onClick={() => usePhone.getState().setHome(true)}>
         <ChevronLeftIcon width={24} height={24} />
       </IconTap>
-      <div className="min-w-0 flex-1 leading-tight">
+      {/* Reading: tapping the name or page number opens Go to page (and the contents). */}
+      <div
+        role={reading ? 'button' : undefined}
+        aria-label={reading ? 'Go to page' : undefined}
+        className={cx('min-w-0 flex-1 rounded-xl py-1 leading-tight', reading && 'active:bg-hover')}
+        onClick={() => {
+          if (!reading) return;
+          haptic.light();
+          onGoTo();
+        }}
+      >
         <div className="truncate text-[15px] font-semibold text-ink">{doc.name}</div>
         <div className="truncate text-xs text-ink-muted">
-          {subtitle}
+          {reading ? <span className="underline decoration-dotted underline-offset-2">{subtitle}</span> : subtitle}
           {doc.dirty && <span className="text-amber-500"> · Not saved</span>}
           {reading_ > 0 && <span> · Reading text…</span>}
         </div>
       </div>
-      <IconTap
-        label="Undo"
-        disabled={!doc.past.length}
-        onClick={() => {
-          haptic.light();
-          s.undo();
-        }}
-      >
-        <UndoIcon width={22} height={22} />
-      </IconTap>
-      <IconTap
-        label="Redo"
-        disabled={!doc.future.length}
-        onClick={() => {
-          haptic.light();
-          s.redo();
-        }}
-      >
-        <RedoIcon width={22} height={22} />
-      </IconTap>
+      {reading && (
+        <IconTap
+          label="Search in this file"
+          onClick={() => {
+            haptic.light();
+            onSearch();
+          }}
+        >
+          <SearchIcon width={22} height={22} />
+        </IconTap>
+      )}
+      {/* Reading: undo shows once something was changed, leaving room for the name. */}
+      {(!reading || doc.past.length > 0 || doc.future.length > 0) && (
+        <IconTap
+          label="Undo"
+          disabled={!doc.past.length}
+          onClick={() => {
+            haptic.light();
+            s.undo();
+          }}
+        >
+          <UndoIcon width={22} height={22} />
+        </IconTap>
+      )}
+      {/* Redo shows once there's something to redo, leaving room for the name. */}
+      {(!reading || doc.future.length > 0) && (
+        <IconTap
+          label="Redo"
+          disabled={!doc.future.length}
+          onClick={() => {
+            haptic.light();
+            s.redo();
+          }}
+        >
+          <RedoIcon width={22} height={22} />
+        </IconTap>
+      )}
+      {reading && fileAccess.share && (
+        <IconTap
+          label="Share"
+          onClick={() => {
+            haptic.light();
+            shareDoc(doc);
+          }}
+        >
+          <ShareIcon width={22} height={22} />
+        </IconTap>
+      )}
       <IconTap
         label={reading ? 'See all pages' : 'Read'}
         onClick={() => {
@@ -144,8 +228,11 @@ function TopBar({ doc, reading, shown }: { doc: Doc; reading: boolean; shown: bo
 function PhoneReader({ doc }: { doc: Doc }) {
   const down = useRef<{ id: number; x: number; y: number; t: number; sel: boolean } | null>(null);
   const hold = useRef(0);
+  const lastTap = useRef<{ t: number; x: number; y: number } | null>(null);
+  const barsTimer = useRef(0);
   const index = doc.readIndex;
   const [bubble, setBubble] = useState(false);
+  const fastScrolling = useJump((j) => j.dragging);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) {
@@ -156,14 +243,27 @@ function PhoneReader({ doc }: { doc: Doc }) {
     const t = window.setTimeout(() => setBubble(false), 1200);
     return () => window.clearTimeout(t);
   }, [index]);
-  useEffect(() => () => window.clearTimeout(hold.current), []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(hold.current);
+      window.clearTimeout(barsTimer.current);
+    },
+    [],
+  );
+  // Find the text's margins, so "fit width" can trim them (lib/trim.ts).
+  useEffect(() => {
+    measureTrim(doc);
+    // Once per file; its pages don't change size while reading.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.id]);
 
   return (
     <div
       className="h-full select-none [-webkit-touch-callout:none]"
       onPointerDownCapture={(e) => {
         window.clearTimeout(hold.current);
-        if (!e.isPrimary) {
+        // The fast-scroll handle and the Back chip handle their own touches.
+        if (!e.isPrimary || (e.target instanceof Element && e.target.closest('[data-nav-ui]'))) {
           // A second finger: a pinch, not a hold or a tap.
           down.current = null;
           return;
@@ -203,15 +303,27 @@ function PhoneReader({ doc }: { doc: Doc }) {
         }
         if (d.sel || s.markSel || (s.tool !== 'pointer' && s.tool !== 'hand')) return;
         if (e.target instanceof Element && e.target.closest('[data-mark-ui], button')) return;
-        const p = usePhone.getState();
-        p.setBars(!p.bars);
+        // A second tap soon after, close by: smart zoom. A single tap shows or hides the
+        // bars, a moment later (once it's clear no second tap is coming).
+        const last = lastTap.current;
+        window.clearTimeout(barsTimer.current);
+        if (last && e.timeStamp - last.t < DOUBLE_TAP_MS && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 40) {
+          lastTap.current = null;
+          smartZoom(doc, e.clientX, e.clientY);
+          return;
+        }
+        lastTap.current = { t: e.timeStamp, x: e.clientX, y: e.clientY };
+        barsTimer.current = window.setTimeout(() => {
+          const p = usePhone.getState();
+          p.setBars(!p.bars);
+        }, DOUBLE_TAP_MS);
       }}
     >
       <ReadView doc={doc} />
       <div
         className={cx(
           'pointer-events-none absolute top-[4.25rem] left-1/2 z-10 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-[13px] font-medium text-white tabular-nums transition-opacity duration-300',
-          bubble ? 'opacity-100' : 'opacity-0',
+          bubble && !fastScrolling ? 'opacity-100' : 'opacity-0',
         )}
       >
         {index + 1} / {doc.pages.length}
@@ -222,6 +334,8 @@ function PhoneReader({ doc }: { doc: Doc }) {
 
 /** How long a finger holds still on text before the word under it is selected. */
 const HOLD_TEXT_MS = 320;
+/** Two taps within this make a double tap. */
+const DOUBLE_TAP_MS = 280;
 
 // ---- reader bottom bar --------------------------------------------------------
 
@@ -539,9 +653,67 @@ function LabeledButton({ label, disabled, accent, onClick, children }: { label: 
 // ---- tools sheet ----------------------------------------------------------------
 
 /** Every tool for this file, by group (Acrobat's "More tools"). */
-function ToolsSheet({ onClose }: { onClose: () => void }) {
+const TONES: { tone: PageTone; label: string; page: string; ink: string }[] = [
+  { tone: 'normal', label: 'White', page: '#ffffff', ink: '#1f2937' },
+  { tone: 'sepia', label: 'Sepia', page: '#f4e8d0', ink: '#3b2f22' },
+  { tone: 'dark', label: 'Dark', page: '#1f1f22', ink: '#e7e5e4' },
+];
+
+/** Reading comfort: the page colour and keeping the screen on. */
+function ReadingSection() {
+  const { tone, setTone, awake, setAwake } = useReading();
+  return (
+    <section className="mb-5">
+      <h3 className="mb-2 px-1 text-xs font-semibold tracking-wide text-ink-muted uppercase">Reading</h3>
+      <div className="grid grid-cols-3 gap-2 px-1">
+        {TONES.map((t) => (
+          <button
+            key={t.tone}
+            aria-pressed={tone === t.tone}
+            className={cx(
+              'flex flex-col items-center gap-1.5 rounded-2xl p-2 text-[13px] font-medium transition-colors active:scale-[0.97]',
+              tone === t.tone ? 'bg-accent-500/12 text-accent-600 dark:text-accent-300' : 'text-ink',
+            )}
+            onClick={() => {
+              if (tone !== t.tone) haptic.select();
+              setTone(t.tone);
+            }}
+          >
+            <span
+              className={cx('grid h-14 w-full place-items-center rounded-xl text-xl font-semibold ring-1 transition-shadow', tone === t.tone ? 'ring-2 ring-accent-500' : 'ring-line')}
+              style={{ background: t.page, color: t.ink, fontFamily: 'Georgia, serif' }}
+            >
+              Aa
+            </span>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <button
+        role="switch"
+        aria-checked={awake}
+        className="mt-2 flex min-h-14 w-full items-center gap-3 rounded-2xl px-3 text-left active:bg-hover"
+        onClick={() => {
+          haptic.select();
+          setAwake(!awake);
+        }}
+      >
+        <span className="flex-1">
+          <span className="block text-[15px] text-ink">Keep screen on while reading</span>
+          <span className="block text-[13px] text-ink-muted">It can sleep after 15 minutes without a touch</span>
+        </span>
+        <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', awake ? 'bg-accent-600' : 'bg-tile')}>
+          <span className={cx('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left]', awake ? 'left-6' : 'left-1')} />
+        </span>
+      </button>
+    </section>
+  );
+}
+
+function ToolsSheet({ onClose, reading }: { onClose: () => void; reading: boolean }) {
   return (
     <Sheet title="Tools" onClose={onClose}>
+      {reading && <ReadingSection />}
       {GROUPS.map((g) => {
         const tools = PHONE_TOOLS.filter((t) => t.group === g && t.needsFile);
         if (!tools.length) return null;
