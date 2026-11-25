@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type PointerEvent as RPointerEvent } from 'react';
 import { useStore } from '../store';
 import { readerApi } from './ReadView';
+import { tip } from './parts/tip';
 
 const THICKNESS = 20;
 const PT_PER_CM = 72 / 2.54;
@@ -169,8 +170,8 @@ export function Rulers({ root, zoom, readIndex }: { root: React.RefObject<HTMLDi
   return (
     <>
       <div className="border-r border-b border-line bg-panel" />
-      <canvas ref={top} data-mark-ui title="Drag down for a guide" aria-hidden className={`${bar} cursor-ns-resize border-b`} onPointerDown={press('y')} />
-      <canvas ref={left} data-mark-ui title="Drag right for a guide" aria-hidden className={`${bar} cursor-ew-resize border-r`} onPointerDown={press('x')} />
+      <canvas ref={top} data-mark-ui {...tip('Drag down for a guide')} aria-hidden className={`${bar} cursor-ns-resize border-b`} onPointerDown={press('y')} />
+      <canvas ref={left} data-mark-ui {...tip('Drag right for a guide')} aria-hidden className={`${bar} cursor-ew-resize border-r`} onPointerDown={press('x')} />
     </>
   );
 }

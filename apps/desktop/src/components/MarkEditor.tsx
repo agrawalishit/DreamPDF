@@ -25,6 +25,7 @@ import { ColorPicker, NO_COLOR } from './ColorPicker';
 import { AlignCenterIcon, AlignLeftIcon, AlignRightIcon, ChevronDownIcon, CropIcon, LockIcon, MinusIcon, OutlineIcon, PlusIcon, PositionIcon, RotateRightIcon, UnlockIcon } from './icons';
 import { pageUnder, readerApi, type PageContext } from './ReadView';
 import { Divider, cx, useDismiss } from './ui';
+import { tip } from './parts/tip';
 
 /** Smallest box side, in points. */
 const MIN_SIDE = 12;
@@ -488,7 +489,7 @@ function Slider({
   onChange: (v: number) => void;
 }) {
   return (
-    <label className={cx('flex h-8 items-center gap-1.5 px-1.5 text-xs text-ink-muted', disabled && 'opacity-50')} title={label}>
+    <label className={cx('flex h-8 items-center gap-1.5 px-1.5 text-xs text-ink-muted', disabled && 'opacity-50')} {...tip(label)}>
       <span>{label}</span>
       <input
         type="range"
@@ -518,12 +519,12 @@ export function FontMenu({ value, onChange }: { value: TextContent['font']; onCh
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label="Font"
-        title="Font"
+        {...tip('Font')}
         className="flex h-8 w-40 items-center justify-between gap-1 rounded-md px-2 text-[13px] text-ink hover:bg-hover"
         style={{ fontFamily: fontFamilyOf(value) }}
       >
         <span className="truncate">{current.label}</span>
-        <ChevronDownIcon width={13} height={13} className="shrink-0 text-ink-muted" />
+        <ChevronDownIcon width={14} height={14} className="shrink-0 text-ink-muted" />
       </button>
       {open && (
         <div role="menu" className="anim-menu absolute top-full left-0 z-30 mt-1.5 w-52 rounded-xl border border-line bg-elevated p-1 shadow-xl shadow-black/20">
@@ -566,9 +567,9 @@ function OptionPanel({ label, icon, on, children }: { label: string; icon: React
         type="button"
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        {...tip(label)}
         onClick={() => setOpen((o) => !o)}
-        className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', on && 'bg-accent-500/14 text-accent-600')}
+        className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', on && 'bg-accent-500/14 text-accent-700 dark:text-accent-300')}
       >
         {icon}
       </button>
@@ -636,7 +637,7 @@ function NumberBox({
     <span className="flex items-center gap-1">
       <input
         aria-label={label}
-        title={label}
+        {...tip(label)}
         inputMode="decimal"
         value={text ?? String(value)}
         onChange={(e) => setText(e.target.value)}
@@ -698,7 +699,7 @@ function PositionOptions({ mark, vp }: { mark: Annotation; vp: Viewport }) {
           onClick={() => setLocked((l) => !l)}
           className="flex h-7 w-full items-center gap-1.5 rounded-md px-1 text-xs text-ink-muted hover:bg-hover"
         >
-          {locked ? <LockIcon width={13} height={13} /> : <UnlockIcon width={13} height={13} />}
+          {locked ? <LockIcon width={14} height={14} /> : <UnlockIcon width={14} height={14} />}
           {locked ? 'Keep shape' : 'Free shape'}
         </button>
         <div className={row}>
@@ -740,12 +741,12 @@ function FontSize({ mark, c }: { mark: Annotation; c: TextContent }) {
   const step = 'grid h-7 w-6 place-items-center rounded-md text-ink hover:bg-hover';
   return (
     <span className="flex items-center">
-      <button type="button" aria-label="Smaller text" title="Smaller text" className={step} onClick={() => set(Math.ceil(shown) - 1)}>
-        <MinusIcon width={13} height={13} />
+      <button type="button" aria-label="Smaller text" {...tip('Smaller text')} className={step} onClick={() => set(Math.ceil(shown) - 1)}>
+        <MinusIcon width={14} height={14} />
       </button>
       <NumberBox label="Font size" value={Math.round(shown * 10) / 10} width="w-11" onCommit={set} />
-      <button type="button" aria-label="Larger text" title="Larger text" className={step} onClick={() => set(Math.floor(shown) + 1)}>
-        <PlusIcon width={13} height={13} />
+      <button type="button" aria-label="Larger text" {...tip('Larger text')} className={step} onClick={() => set(Math.floor(shown) + 1)}>
+        <PlusIcon width={14} height={14} />
       </button>
     </span>
   );
@@ -773,12 +774,12 @@ function TextOptions({ mark, vp }: { mark: Annotation; vp: Viewport }) {
           type="button"
           aria-label={label}
           aria-pressed={c.align === align}
-          title={label}
+          {...tip(label)}
           onClick={() => {
             patch({ align }, 'align');
             s.setTextStyle({ align });
           }}
-          className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', c.align === align && 'bg-accent-500/14 text-accent-600')}
+          className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', c.align === align && 'bg-accent-500/14 text-accent-700 dark:text-accent-300')}
         >
           {icon}
         </button>
@@ -879,11 +880,11 @@ function ImageOptions({ mark, sel, vp }: { mark: Annotation; sel: MarkSelection;
       <button
         type="button"
         aria-pressed={!!sel.cropping}
-        title="Crop"
+        {...tip('Crop')}
         onClick={() => s.selectMark({ ...sel, cropping: !sel.cropping })}
         className={cx('flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-ink hover:bg-hover', sel.cropping && 'bg-[#2f7bf6]/20 text-[#2f7bf6]')}
       >
-        <CropIcon width={15} height={15} />
+        <CropIcon width={16} height={16} />
         Crop
       </button>
       <Divider />
@@ -1071,7 +1072,7 @@ export function MarkEditor({
               type="button"
               data-mark-ui
               aria-label="Rotate (hold Shift for 15° steps)"
-              title="Rotate (hold Shift for 15° steps)"
+              {...tip('Rotate (hold Shift for 15° steps)')}
               className="absolute top-full left-1/2 z-10 mt-5 grid h-6 w-6 -translate-x-1/2 touch-none place-items-center rounded-full bg-white text-black shadow ring-1 ring-black/30"
               style={{ cursor: 'grab' }}
               onPointerDown={(e) => {
@@ -1081,7 +1082,7 @@ export function MarkEditor({
                 startRotate(e, mark, vp, toVisible);
               }}
             >
-              <RotateRightIcon width={13} height={13} />
+              <RotateRightIcon width={14} height={14} />
             </button>
           )}
         </div>

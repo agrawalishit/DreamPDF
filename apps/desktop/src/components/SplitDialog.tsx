@@ -198,7 +198,7 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
               : 'Result'}
         </div>
         {result.error ? (
-          <p className="px-3 py-3 text-[13px] text-red-600 dark:text-red-400">{result.error}</p>
+          <p className="px-3 py-3 text-[13px] text-bad">{result.error}</p>
         ) : n === 0 || (extract && extractCount === 0) ? (
           <p className="px-3 py-3 text-[13px] text-ink-faint">Enter pages to see what will be created.</p>
         ) : (
@@ -233,7 +233,7 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
                       className="h-6 w-6 shrink-0 text-ink-faint opacity-60 group-hover:opacity-100"
                       onClick={() => setEditing(i)}
                     >
-                      <PencilIcon width={13} height={13} />
+                      <PencilIcon width={14} height={14} />
                     </IconButton>
                     <span className="flex-1" />
                   </>

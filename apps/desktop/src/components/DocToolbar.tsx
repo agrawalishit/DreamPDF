@@ -28,15 +28,16 @@ import {
 import { addBlankPage } from '../pageTools';
 import { readerApi } from './ReadView';
 import { Button, Divider, IconButton, MenuList, Segmented, cx, useDismiss } from './ui';
+import { tip } from './parts/tip';
 
 const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode }[] = [
-  { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={17} height={17} /> },
-  { tool: 'pointer', label: 'Pointer (select, move and resize marks)', key: 'toolPointer', icon: <PointerIcon width={17} height={17} /> },
-  { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={17} height={17} /> },
-  { tool: 'highlighter', label: 'Highlighter (follows the words; hold Alt to draw freely)', key: 'toolHighlighter', icon: <HighlighterIcon width={17} height={17} /> },
-  { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={17} height={17} /> },
-  { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={17} height={17} /> },
-  { tool: 'text', label: 'Text box (drag on the page)', key: 'toolText', icon: <TextBoxIcon width={17} height={17} /> },
+  { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={20} height={20} /> },
+  { tool: 'pointer', label: 'Pointer (select, move and resize marks)', key: 'toolPointer', icon: <PointerIcon width={20} height={20} /> },
+  { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={20} height={20} /> },
+  { tool: 'highlighter', label: 'Highlighter (follows the words; hold Alt to draw freely)', key: 'toolHighlighter', icon: <HighlighterIcon width={20} height={20} /> },
+  { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={20} height={20} /> },
+  { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={20} height={20} /> },
+  { tool: 'text', label: 'Text box (drag on the page)', key: 'toolText', icon: <TextBoxIcon width={20} height={20} /> },
 ];
 
 /** Insertion point: after the last selected page, else at the end. */
@@ -55,7 +56,7 @@ function InsertMenu() {
   const setDialog = useStore((s) => s.setDialog);
   return (
     <div ref={ref} className="relative">
-      <Button variant="outline" onClick={() => setOpen((o) => !o)} aria-expanded={open} title="Insert pages">
+      <Button variant="outline" onClick={() => setOpen((o) => !o)} aria-expanded={open} tip="Insert pages">
         <PlusIcon width={16} height={16} />
         <span className="@max-[34rem]:hidden">Insert</span>
         <ChevronDownIcon width={14} height={14} className="-mr-0.5 text-ink-muted" />
@@ -65,12 +66,12 @@ function InsertMenu() {
           <MenuList
             onClose={close}
             items={[
-              { label: 'Blank page', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
-              { label: 'Pages from open files…', icon: <FilesIcon width={15} />, onSelect: () => setDialog('insert') },
-              { label: 'PDF or image from computer…', icon: <PlusIcon width={15} />, onSelect: () => pickAndInsert(insertionIndex()) },
+              { label: 'Blank page', icon: <FilePlusIcon width={16} height={16} />, onSelect: () => addBlankPage() },
+              { label: 'Pages from open files…', icon: <FilesIcon width={16} height={16} />, onSelect: () => setDialog('insert') },
+              { label: 'PDF or image from computer…', icon: <PlusIcon width={16} height={16} />, onSelect: () => pickAndInsert(insertionIndex()) },
               {
                 label: 'Images as pages…',
-                icon: <ImageIcon width={15} />,
+                icon: <ImageIcon width={16} height={16} />,
                 onSelect: () => pickAndInsert(insertionIndex(), { imagesOnly: true }),
               },
             ]}
@@ -92,7 +93,7 @@ function ShapeMenu() {
   return (
     <div ref={ref} className="relative">
       <IconButton label={`Shapes (${keyLabel('toolShape')})`} pressed={on} onClick={() => setOpen((o) => !o)}>
-        <ShapesIcon width={17} height={17} />
+        <ShapesIcon width={20} height={20} />
       </IconButton>
       {open && (
         <div role="menu" aria-label="Shapes" className="anim-menu absolute top-full left-0 z-30 mt-1.5 grid w-[11.25rem] grid-cols-5 gap-0.5 rounded-xl border border-line bg-elevated p-1.5 shadow-xl shadow-black/20">
@@ -103,13 +104,13 @@ function ShapeMenu() {
               role="menuitemradio"
               aria-checked={s.id === current}
               aria-label={s.label}
-              title={s.label}
+              {...tip(s.label)}
               onClick={() => {
                 setShapeStyle({ type: s.id });
                 setTool('shape');
                 close();
               }}
-              className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', s.id === current && on && 'bg-accent-500/14 text-accent-600')}
+              className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', s.id === current && on && 'bg-accent-500/14 text-accent-700 dark:text-accent-300')}
             >
               <svg width={20} height={20} viewBox="-1 -1 20 20" fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden>
                 <path d={shapePath(s.id, 18, 18)} />
@@ -167,8 +168,8 @@ export function DocToolbar({ doc }: { doc: Doc }) {
           value={doc.view}
           onChange={(v) => setView(v)}
           options={[
-            { value: 'pages', label: <><GridIcon width={15} height={15} /><span className="@max-[42rem]:hidden">Pages</span></> },
-            { value: 'read', label: <><BookIcon width={15} height={15} /><span className="@max-[42rem]:hidden">Read</span></> },
+            { value: 'pages', label: <><GridIcon width={16} height={16} /><span className="@max-[42rem]:hidden">Pages</span></> },
+            { value: 'read', label: <><BookIcon width={16} height={16} /><span className="@max-[42rem]:hidden">Read</span></> },
           ]}
         />
 
@@ -194,7 +195,7 @@ export function DocToolbar({ doc }: { doc: Doc }) {
             <ShapeMenu />
             <Divider />
             <IconButton label={`Rulers and guides (${keyLabel('toggleRulers')})`} pressed={rulers} onClick={() => setRulers(!rulers)}>
-              <RulerIcon width={17} height={17} />
+              <RulerIcon width={20} height={20} />
             </IconButton>
             {showColors && (
               <>
@@ -225,7 +226,7 @@ export function DocToolbar({ doc }: { doc: Doc }) {
 
         {doc.pages.length > 0 && (
           <IconButton label={`Find in this file (${keyLabel('find')})`} pressed={finding && reading} onClick={() => (finding && reading ? closeFind() : openFind())}>
-            <SearchIcon width={17} height={17} />
+            <SearchIcon width={20} height={20} />
           </IconButton>
         )}
         {reading ? <PageBox doc={doc} /> : <InsertMenu />}

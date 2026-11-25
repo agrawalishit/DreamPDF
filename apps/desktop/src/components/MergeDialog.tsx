@@ -21,6 +21,7 @@ import { openFiles, startMerge } from '../actions';
 import { fileAccess } from '../lib/fileAccess';
 import { useStore, type Doc } from '../store';
 import { FileIcon, FolderIcon, GripIcon, MergeIcon } from './icons';
+import { EASE_OUT, SPEED } from './parts/motion';
 import { DialogButtons } from './parts/DialogButtons';
 import { Dialog, cx } from './ui';
 
@@ -32,7 +33,7 @@ interface Row {
 function MergeRow({ row, index, doc, onToggle }: { row: Row; index: number; doc: Doc; onToggle(checked: boolean): void }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: row.docId,
-    transition: { duration: 280, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    transition: { duration: SPEED.mid, easing: EASE_OUT },
   });
   return (
     <li
@@ -62,7 +63,7 @@ function MergeRow({ row, index, doc, onToggle }: { row: Row; index: number; doc:
       />
       <span className="w-5 text-right text-xs text-ink-faint tabular-nums">{index + 1}</span>
       <span className="text-ink-muted">
-        {doc.kind === 'merge' ? <MergeIcon width={15} height={15} /> : <FileIcon width={15} height={15} />}
+        {doc.kind === 'merge' ? <MergeIcon width={16} height={16} /> : <FileIcon width={16} height={16} />}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] text-ink">{doc.name}</span>

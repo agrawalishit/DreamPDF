@@ -11,6 +11,7 @@ import { Compare } from './Compare';
 import { ChevronLeftIcon, ChevronRightIcon, CompressIcon, ZoomIcon } from './icons';
 import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, cx } from './ui';
+import { tip } from './parts/tip';
 
 type Preset = 'light' | 'balanced' | 'strong';
 type Level = Preset | 'custom';
@@ -187,7 +188,7 @@ export function CompressDialog() {
                   aria-checked={on}
                   onClick={() => setPreset(k)}
                   className={cx(
-                    'flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-150',
+                    'flex w-full items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] duration-fast',
                     on ? 'border-accent-500 bg-accent-500/10 ring-1 ring-accent-500' : 'border-line hover:bg-hover',
                   )}
                 >
@@ -206,7 +207,7 @@ export function CompressDialog() {
 
           <div
             className={cx(
-              'rounded-lg border px-3 py-2.5 transition-[background-color,border-color,box-shadow] duration-150',
+              'rounded-lg border px-3 py-2.5 transition-[background-color,border-color,box-shadow] duration-fast',
               preset === 'custom' ? 'border-accent-500 bg-accent-500/10 ring-1 ring-accent-500' : 'border-line',
             )}
           >
@@ -252,13 +253,13 @@ export function CompressDialog() {
 
           <section className="rounded-lg border border-line bg-panel p-3" aria-live="polite">
             {error ? (
-              <p className="text-[13px] text-red-600 dark:text-red-400">{error}</p>
+              <p className="text-[13px] text-bad">{error}</p>
             ) : !result ? (
               <>
                 <p className="text-[13px] font-medium text-ink">Compressing…</p>
                 <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-tile">
                   <div
-                    className="h-full rounded-full bg-accent-500 transition-[width] duration-200"
+                    className="h-full rounded-full bg-accent-500 transition-[width] duration-mid"
                     style={{ width: progress?.total ? `${(progress.done / progress.total) * 100}%` : '8%' }}
                   />
                 </div>
@@ -269,7 +270,7 @@ export function CompressDialog() {
             ) : (
               <>
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className={cx('text-2xl font-semibold tabular-nums', worthIt ? 'text-emerald-600 dark:text-emerald-400' : 'text-ink-muted')}>
+                  <span className={cx('text-2xl font-semibold tabular-nums', worthIt ? 'text-good' : 'text-ink-muted')}>
                     {worthIt ? `−${pct}%` : '0%'}
                   </span>
                   <span className="text-xs text-ink-muted tabular-nums">
@@ -277,11 +278,11 @@ export function CompressDialog() {
                   </span>
                 </div>
                 <div className="mt-2 space-y-1">
-                  <div className="h-2 rounded-full bg-ink-faint/30" title={`Now: ${formatBytes(before0)}`} />
+                  <div className="h-2 rounded-full bg-ink-faint/30" {...tip(`Now: ${formatBytes(before0)}`)} />
                   <div
-                    className="h-2 rounded-full bg-emerald-500 transition-[width] duration-500 ease-[var(--ease-out)]"
+                    className="h-2 rounded-full bg-good transition-[width] duration-slow ease-[var(--ease-out)]"
                     style={{ width: `${Math.max(2, (worthIt ? after0 / before0 : 1) * 100)}%` }}
-                    title={`Compressed: ${formatBytes(after0)}`}
+                    {...tip(`Compressed: ${formatBytes(after0)}`)}
                   />
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-faint">
@@ -299,18 +300,18 @@ export function CompressDialog() {
         <div className="flex min-h-0 min-w-0 flex-col gap-2 max-md:h-[52vh] max-md:shrink-0">
           <div className="flex shrink-0 items-center gap-1">
             <IconButton label="Previous page" disabled={page <= 0} onClick={() => setPage(page - 1)}>
-              <ChevronLeftIcon width={15} height={15} />
+              <ChevronLeftIcon width={16} height={16} />
             </IconButton>
             <span className="min-w-24 text-center text-xs text-ink-muted tabular-nums">
               Page {page + 1} of {pages}
             </span>
             <IconButton label="Next page" disabled={page >= pages - 1} onClick={() => setPage(page + 1)}>
-              <ChevronRightIcon width={15} height={15} />
+              <ChevronRightIcon width={16} height={16} />
             </IconButton>
             <span className="flex-1" />
             <span className="mr-1 text-xs text-ink-faint">Drag the divider to compare</span>
-            <Button pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2.5)} title="Zoom in to check the detail">
-              <ZoomIcon width={15} height={15} /> {zoom > 1 ? 'Fit' : 'Zoom'}
+            <Button pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2.5)} tip="Zoom in to check the detail">
+              <ZoomIcon width={16} height={16} /> {zoom > 1 ? 'Fit' : 'Zoom'}
             </Button>
           </div>
           <div className="min-h-0 flex-1">

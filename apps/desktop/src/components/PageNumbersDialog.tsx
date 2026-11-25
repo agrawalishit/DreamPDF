@@ -13,6 +13,7 @@ import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '.
 import { Thumb } from './PageCard';
 import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, Segmented, cx, inputClass, labelClass } from './ui';
+import { tip } from './parts/tip';
 
 interface Preset {
   /** Where it goes, in words (the chip's second line). */
@@ -170,7 +171,7 @@ export function PageNumbersDialog() {
                     type="button"
                     onClick={() => setOpts((o) => ({ ...po, startAt: o.startAt, skipFirst: o.skipFirst, margin: o.margin }))}
                     className={cx(
-                      'flex min-w-0 flex-col items-start rounded-lg px-2.5 py-1.5 text-left ring-1 transition-[background-color,box-shadow] duration-150',
+                      'flex min-w-0 flex-col items-start rounded-lg px-2.5 py-1.5 text-left ring-1 transition-[background-color,box-shadow] duration-fast',
                       on ? 'bg-accent-500/12 ring-2 ring-accent-500' : 'bg-canvas ring-line hover:bg-hover hover:ring-line-strong',
                     )}
                   >
@@ -205,7 +206,7 @@ export function PageNumbersDialog() {
                   <button
                     key={p.value}
                     type="button"
-                    title={p.label}
+                    {...tip(p.label)}
                     aria-label={p.label}
                     aria-pressed={opts.position === p.value}
                     onClick={() => set('position', p.value)}
@@ -270,7 +271,7 @@ export function PageNumbersDialog() {
                   variant="outline"
                   onClick={() => set('bold', !opts.bold)}
                   className="w-9 font-bold"
-                  title="Bold"
+                  tip="Bold"
                   aria-label="Bold"
                 >
                   B
@@ -285,7 +286,7 @@ export function PageNumbersDialog() {
                     <button
                       key={c.value}
                       type="button"
-                      title={c.name}
+                      {...tip(c.name)}
                       aria-label={c.name}
                       aria-pressed={on}
                       onClick={() => set('color', c.value)}
@@ -296,7 +297,7 @@ export function PageNumbersDialog() {
                       )}
                       style={{ background: c.value }}
                     >
-                      {on && <CheckIcon width={13} height={13} strokeWidth={3} className="text-white" />}
+                      {on && <CheckIcon width={14} height={14} strokeWidth={3} className="text-white" />}
                     </button>
                   );
                 })}
@@ -348,7 +349,7 @@ export function PageNumbersDialog() {
               />
               Skip the first page (cover)
             </label>
-            <label className="flex items-center gap-2" title="Left and right swap on even pages, so numbers sit on the outer edge">
+            <label className="flex items-center gap-2" {...tip('Left and right swap on even pages, so numbers sit on the outer edge')}>
               <input
                 type="checkbox"
                 className="h-4 w-4 accent-accent-600"

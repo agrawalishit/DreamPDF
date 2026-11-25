@@ -148,7 +148,7 @@ export function InsertDialog() {
                     <Thumb source={sources.get(p.sourceId)} page={p} size={104} />
                     {on && (
                       <span className="absolute top-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-accent-600 text-white shadow">
-                        <CheckIcon width={12} height={12} strokeWidth={3} />
+                        <CheckIcon width={14} height={14} strokeWidth={3} />
                       </span>
                     )}
                   </span>

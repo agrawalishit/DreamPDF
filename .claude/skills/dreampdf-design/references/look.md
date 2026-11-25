@@ -4,20 +4,21 @@
 
 - Semantic tokens only (`bg-panel`, `text-ink-muted`, ...). Roughly 60% quiet ground, 30% panels, 10% accent.
 - **Accent** means: the main button, what is selected, and focus. Nothing else.
-- **One meaning per tool colour** (named tokens are *planned*; until then match this list):
+- **One meaning per tool colour** (tokens in `index.css`, used as `text-tool-arrange`, `bg-tool-look/14`, ...):
 
-| Colour | Means |
-|---|---|
-| Sky | Move and arrange pages: rotate, insert, duplicate, blank page |
-| Rose / red | Delete, only |
-| Teal | Change how a page looks: crop, enhance |
-| Emerald | Make a new file: extract, split, merge, images |
-| Violet | Add to every page: numbers, watermark |
-| Indigo | Passwords |
-| Amber | Status only: unsaved, pinned |
-| None | Everything else |
+| Token | Colour | Means |
+|---|---|---|
+| `tool-arrange` | Sky | Move and arrange pages: rotate, insert, duplicate, blank page |
+| `tool-delete` | Rose | Delete, only |
+| `tool-look` | Teal | Change how a page looks: crop, enhance |
+| `tool-new-file` | Green | Make a new file: extract, split, merge, compress, images |
+| `tool-stamp` | Violet | Add to every page: numbers, watermark |
+| `tool-secure` | Indigo | Passwords |
+| `status` | Amber | Status only: unsaved, pinned |
+| none | `text-ink-muted` | Everything else |
 
-- In light themes use the 700 shade of these (the 500s fail contrast), in dark themes the 400 or 500.
+- Messages use `good` and `bad`. One value serves all light themes and one all dark ones; the design check keeps each at 4.5:1 on every ground. Raw palette colours (`text-sky-500`) fail it.
+- Accent text is `text-accent-700 dark:text-accent-300`; without the dark half it is unreadable in dark themes, and the check says so.
 - Colour never carries meaning alone: pair it with a word or an icon.
 - Contrast: text 4.5:1, icons and focus rings 3:1, in all 15 themes. The design check measures it.
 - A shade that isn't defined is silently ignored and falls back to something wrong. That is how the dark-theme tab became unreadable.
@@ -42,7 +43,7 @@ At least 12 px. Segoe UI Variable. Weight and space make hierarchy before size d
 - A disabled button's hover text says why ("Select a page first").
 - Opens after 0.4 s; the next one within 0.3 s opens at once without animation; also on keyboard focus; closes on leave, press or Esc.
 - Below the top bars, above the bottom bar, 8 px away, never over what is being read.
-- Use the shared Tooltip (*planned*), not `title=`: `title` can't follow the themes and isn't reliable by keyboard.
+- `Button` and `IconButton` take `tip`, `shortcut`, `more`, `why`; anything else `{...tip('Name', { shortcut })}`. Never `title=`: it can't follow the themes and isn't reliable by keyboard.
 
 ## Wording
 

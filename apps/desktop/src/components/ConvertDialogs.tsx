@@ -14,6 +14,7 @@ import { ImageDownIcon, ImageIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
 import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, MarginPicker, Segmented, cx, inputClass, labelClass } from './ui';
+import { tip } from './parts/tip';
 
 type Scope = 'current' | 'selected' | 'all' | 'custom';
 
@@ -129,7 +130,7 @@ export function PdfToImagesDialog() {
                 </label>
               ))}
             </div>
-            {error && <p className="mt-1 text-xs text-red-600 dark:text-red-400">{error}</p>}
+            {error && <p className="mt-1 text-xs text-bad">{error}</p>}
           </div>
 
           <div>
@@ -205,7 +206,7 @@ function ImageTile({ img, index, onRemove }: { img: PickedImage; index: number; 
       </div>
       <div className="mt-1 flex items-center gap-1 text-xs">
         <span className="font-medium text-ink-muted tabular-nums">{index + 1}</span>
-        <span className="min-w-0 flex-1 truncate text-ink-faint" title={img.name}>
+        <span className="min-w-0 flex-1 truncate text-ink-faint" {...tip(img.name)}>
           {img.name}
         </span>
       </div>
@@ -214,7 +215,7 @@ function ImageTile({ img, index, onRemove }: { img: PickedImage; index: number; 
         className="absolute top-2 right-2 h-6 w-6 bg-black/60 text-white opacity-0 group-hover:opacity-100 hover:bg-black/80 focus-visible:opacity-100"
         onClick={onRemove}
       >
-        <XIcon width={13} height={13} />
+        <XIcon width={14} height={14} />
       </IconButton>
     </li>
   );
@@ -299,7 +300,7 @@ export function ImagesToPdfDialog() {
           onClick={add}
           className="grid w-full place-items-center gap-2 rounded-xl border-2 border-dashed border-line-strong px-6 py-14 text-center hover:border-accent-500 hover:bg-accent-500/5"
         >
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-pink-500/12 text-pink-500">
+          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-tool-new-file/12 text-tool-new-file">
             <ImageIcon width={22} height={22} />
           </span>
           <span className="text-[14px] font-medium text-ink">Choose images</span>

@@ -9,6 +9,7 @@ import { useActiveDoc, useStore } from '../store';
 import { fitRect, useBoxSize } from './Compare';
 import { ChevronLeftIcon, ChevronRightIcon, CropIcon, PerspectiveIcon, WandIcon } from './icons';
 import { Button, Dialog, IconButton, Segmented, cx } from './ui';
+import { tip } from './parts/tip';
 
 type Mode = 'crop' | 'straighten';
 type Scope = 'page' | 'selected' | 'all';
@@ -253,8 +254,8 @@ export function CropDialog() {
           />
           {mode === 'crop' ? (
             <>
-              <Button onClick={autoDetect} title="Crop to the content, trimming empty margins">
-                <WandIcon width={15} height={15} className="text-teal-500" /> Trim margins
+              <Button onClick={autoDetect} tip="Crop to the content, trimming empty margins">
+                <WandIcon width={16} height={16} className="text-tool-look" /> Trim margins
               </Button>
               <Button
                 disabled={isFull && !turn}
@@ -266,7 +267,7 @@ export function CropDialog() {
                 Reset
               </Button>
               <span className="mx-1 h-5 w-px bg-line-strong" />
-              <label className="flex items-center gap-2 text-xs text-ink-muted" title="Turn the page a little to straighten it (lossless)">
+              <label className="flex items-center gap-2 text-xs text-ink-muted" {...tip('Turn the page a little to straighten it (lossless)')}>
                 Rotate
                 <input
                   type="range"
@@ -296,13 +297,13 @@ export function CropDialog() {
           )}
           <span className="flex-1" />
           <IconButton label="Previous page" disabled={index <= 0} onClick={() => setIndex(index - 1)}>
-            <ChevronLeftIcon width={15} height={15} />
+            <ChevronLeftIcon width={16} height={16} />
           </IconButton>
           <span className="min-w-20 text-center text-xs text-ink-muted tabular-nums">
             Page {index + 1} of {pages.length}
           </span>
           <IconButton label="Next page" disabled={index >= pages.length - 1} onClick={() => setIndex(index + 1)}>
-            <ChevronRightIcon width={15} height={15} />
+            <ChevronRightIcon width={16} height={16} />
           </IconButton>
         </div>
 
@@ -372,7 +373,7 @@ export function CropDialog() {
                         role="slider"
                         aria-label={`Crop edge ${h}`}
                         className={cx(
-                          'absolute z-[2] -translate-x-1/2 -translate-y-1/2 rounded-sm bg-white shadow ring-2 ring-accent-500 transition-transform duration-100',
+                          'absolute z-[2] -translate-x-1/2 -translate-y-1/2 rounded-sm bg-white shadow ring-2 ring-accent-500 transition-transform duration-fast',
                           active === h && 'scale-125',
                         )}
                         style={{
@@ -394,7 +395,7 @@ export function CropDialog() {
                     role="slider"
                     aria-label={['Top-left', 'Top-right', 'Bottom-right', 'Bottom-left'][k] + ' corner'}
                     className={cx(
-                      'absolute z-[2] h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent-500 shadow-lg transition-transform duration-100 active:cursor-grabbing',
+                      'absolute z-[2] h-5 w-5 -translate-x-1/2 -translate-y-1/2 cursor-grab rounded-full border-2 border-white bg-accent-500 shadow-lg transition-transform duration-fast active:cursor-grabbing',
                       active === k && 'scale-125',
                     )}
                     style={{ left: x * fit.w, top: y * fit.h }}

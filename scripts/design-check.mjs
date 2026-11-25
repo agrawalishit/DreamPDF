@@ -144,7 +144,7 @@ const isPhone = (path) => path.includes('/phone/');
 
 const RULES = {
   'plain hover text (title=): use Tooltip': (f) =>
-    f.path.endsWith('.tsx') && !isPhone(f.path) ? [...f.text.matchAll(/<(?!Dialog\b|Section\b|ThemeGroup\b|[A-Z]\w*Card\b)\w+(?:[^<>]|=>|<[^>]*>)*?\stitle=/g)] : [],
+    f.path.endsWith('.tsx') && !isPhone(f.path) ? [...f.text.matchAll(/<(?:[a-z]\w*|Button|IconButton)(?=\s)(?:[^<>]|=>)*?\stitle=/g)] : [],
   'raw palette colour: use a tool or status colour': (f) =>
     f.path.endsWith('.tsx') && !isPhone(f.path) ? [...f.text.matchAll(new RegExp(`\\b(?:text|bg|border|ring|fill|stroke|from|to|via)-(?:${PALETTE})-\\d{2,3}\\b`, 'g'))] : [],
   'speed off the list (90, 160, 260 ms)': (f) =>
@@ -153,6 +153,10 @@ const RULES = {
       : [...(f.path.endsWith('.css') ? f.text.replace(/\.phone[^{}]*\{[^}]*\}/g, (s) => s.replace(/\d/g, '')) : f.text).matchAll(f.path.endsWith('.css') ? /animation(?:-duration)?:[^;]*?\b(\d{2,})ms/g : /\bduration(?:-|: ?)(\d{2,4})\b/g)].filter((m) => !SPEEDS.has(Number(m[1]))),
   'icon size off the list (14, 16, 20)': (f) =>
     f.path.endsWith('.tsx') && !isPhone(f.path) ? [...f.text.matchAll(/<\w+Icon\b[^>]*?\bwidth=\{(\d+)\}/g)].filter((m) => !ICONS.has(Number(m[1]))) : [],
+  'accent text with no dark shade (add dark:text-accent-300)': (f) =>
+    f.path.endsWith('.tsx') && !isPhone(f.path)
+      ? [...f.text.matchAll(/(?<![:\w-])text-accent-(?:600|700)\b([^'"`]*)/g)].filter((m) => !/dark:(?:[\w-]+:)*text-accent/.test(m[1]))
+      : [],
   'button with only an icon and no name': (f) =>
     f.path.endsWith('.tsx')
       ? [...f.text.matchAll(/<(button|Button)\b((?:[^>]|=>)*?)>\s*((?:<\w+Icon\b[^>]*\/>\s*)+)<\/\1>/g)].filter((m) => !/aria-label|aria-labelledby/.test(m[2]))

@@ -7,6 +7,7 @@ import { Mark, NumberOverlay, PageSvg, WatermarkOverlay, usePageInfo } from './A
 import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
 import { IS_PHONE } from '../lib/phone';
 import { cx } from './ui';
+import { tip } from './parts/tip';
 
 /** Lazily render a thumbnail once the element scrolls near the viewport. */
 export function useThumbnail(source: Source | undefined, pageIndex: number, cssWidth: number) {
@@ -99,7 +100,7 @@ export function Thumb({
       )}
       {url ? (
         <div
-          className="relative bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200"
+          className="relative bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-mid"
           style={{ transform: `rotate(${angle}deg)` }}
         >
           <img src={url} alt="" draggable={false} className="block" style={{ maxWidth: size - 12, maxHeight: height - 12 }} />
@@ -160,7 +161,7 @@ export const PageCard = memo(function PageCard(props: Props) {
       data-page-id={page.id}
       tabIndex={-1}
       className={cx(
-        'group relative rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-200',
+        'group relative rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-mid',
         ghosted && 'opacity-35 saturate-50',
       )}
       onPointerDown={(e) => props.onPointerDown(e, page.id)}
@@ -182,7 +183,7 @@ export const PageCard = memo(function PageCard(props: Props) {
       )}
       <div
         className={cx(
-          'relative overflow-hidden rounded-lg transition-[background-color,box-shadow] duration-200',
+          'relative overflow-hidden rounded-lg transition-[background-color,box-shadow] duration-mid',
           selected
             ? 'bg-accent-500/15 ring-2 ring-accent-500 dark:bg-accent-400/15'
             : 'bg-tile group-hover:bg-tile-hover',
@@ -195,7 +196,7 @@ export const PageCard = memo(function PageCard(props: Props) {
 
         {selected && (
           <span className="anim-in absolute top-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent-600 text-white shadow ring-2 ring-white/90 dark:ring-black/40">
-            <CheckIcon width={12} height={12} strokeWidth={3} />
+            <CheckIcon width={14} height={14} strokeWidth={3} />
           </span>
         )}
 
@@ -217,7 +218,7 @@ export const PageCard = memo(function PageCard(props: Props) {
             <button
               key={label}
               type="button"
-              title={label}
+              {...tip(label)}
               aria-label={label}
               onClick={fn}
               className="grid h-6 w-6 place-items-center rounded text-white/90 hover:bg-white/20 hover:text-white"
@@ -235,7 +236,7 @@ export const PageCard = memo(function PageCard(props: Props) {
         )}
       </div>
 
-      <div className="mt-1.5 text-center" title={source?.name}>
+      <div className="mt-1.5 text-center" {...tip(source?.name)}>
         <span
           className={cx(
             'text-xs tabular-nums',

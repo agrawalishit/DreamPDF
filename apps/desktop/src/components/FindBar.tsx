@@ -119,10 +119,10 @@ function Bar({ doc, value, asked }: { doc: Doc; value: string; asked: number }) 
         <label
           className={cx(
             'flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-sunken pr-2 pl-2.5 ring-1 transition-shadow focus-within:ring-2',
-            none ? 'ring-rose-500/70 focus-within:ring-rose-500/70' : 'ring-line focus-within:ring-accent-500',
+            none ? 'ring-bad/70 focus-within:ring-bad/70' : 'ring-line focus-within:ring-accent-500',
           )}
         >
-          <SearchIcon width={15} height={15} className="shrink-0 text-ink-faint" />
+          <SearchIcon width={16} height={16} className="shrink-0 text-ink-faint" />
           <input
             ref={input}
             aria-label="Find in this file"
@@ -137,7 +137,7 @@ function Bar({ doc, value, asked }: { doc: Doc; value: string; asked: number }) 
               step(e.shiftKey ? -1 : 1);
             }}
           />
-          <span className={cx('shrink-0 text-xs tabular-nums', none ? 'text-rose-600 dark:text-rose-400' : 'text-ink-muted')} aria-live="polite">
+          <span className={cx('shrink-0 text-xs tabular-nums', none ? 'text-bad' : 'text-ink-muted')} aria-live="polite">
             {label}
           </span>
         </label>

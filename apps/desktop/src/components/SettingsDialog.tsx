@@ -82,7 +82,7 @@ function ThemeCard({ t, on, onPick }: { t: ThemeSetting; on: boolean; onPick(t: 
       aria-checked={on}
       onClick={() => onPick(t)}
       className={cx(
-        'flex flex-col items-center gap-1.5 rounded-lg p-1.5 pb-2 ring-1 transition-[box-shadow,background-color] duration-150',
+        'flex flex-col items-center gap-1.5 rounded-lg p-1.5 pb-2 ring-1 transition-[box-shadow,background-color] duration-fast',
         on ? 'bg-accent-500/12 ring-2 ring-accent-500' : 'ring-line hover:bg-hover hover:ring-line-strong',
       )}
     >
@@ -101,7 +101,7 @@ function ThemeCard({ t, on, onPick }: { t: ThemeSetting; on: boolean; onPick(t: 
         </span>
       )}
       <span className={cx('flex items-center gap-1 text-xs', on ? 'font-semibold text-ink' : 'text-ink-muted')}>
-        {t === 'system' && <MonitorIcon width={12} height={12} />}
+        {t === 'system' && <MonitorIcon width={14} height={14} />}
         {t === 'system' ? 'System' : THEMES[t].label}
       </span>
     </button>

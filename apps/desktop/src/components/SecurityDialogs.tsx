@@ -6,6 +6,7 @@ import { CheckIcon, FolderIcon, LockIcon, UnlockIcon } from './icons';
 import { PasswordInput } from './PasswordPrompt';
 import { DialogButtons } from './parts/DialogButtons';
 import { Dialog, labelClass } from './ui';
+import { tip } from './parts/tip';
 
 function Lead({ icon, tone, children }: { icon: ReactNode; tone: string; children: ReactNode }) {
   return (
@@ -38,10 +39,10 @@ function strength(pw: string): { label: string; tone: string; n: number } {
   if (/[^a-zA-Z0-9]/.test(pw)) n++;
   if (pw.length < 6) n = Math.min(n, 1);
   return n <= 1
-    ? { label: 'Weak', tone: 'bg-rose-500', n: 1 }
+    ? { label: 'Weak', tone: 'bg-bad', n: 1 }
     : n <= 3
-      ? { label: 'OK', tone: 'bg-amber-500', n: 2 }
-      : { label: 'Strong', tone: 'bg-emerald-500', n: 3 };
+      ? { label: 'OK', tone: 'bg-status', n: 2 }
+      : { label: 'Strong', tone: 'bg-good', n: 3 };
 }
 
 /** Add a password: save a locked copy, or lock the file itself. */
@@ -93,7 +94,7 @@ export function LockDialog() {
         />
       }
     >
-      <Lead icon={<LockIcon width={18} height={18} />} tone="bg-accent-500/14 text-accent-600 dark:text-accent-300">
+      <Lead icon={<LockIcon width={20} height={20} />} tone="bg-accent-500/14 text-accent-600 dark:text-accent-300">
         Anyone opening the PDF will need this password. It is encrypted with AES-256, which every modern PDF reader supports.
         <strong className="mt-1 block font-medium text-ink">If you forget the password, the file can't be opened, not even by DreamPDF.</strong>
       </Lead>
@@ -118,10 +119,10 @@ export function LockDialog() {
         <PasswordInput id="lock-again" value={again} onChange={setAgain} invalid={mismatch} />
         <p className="mt-1.5 h-4 text-xs">
           {mismatch ? (
-            <span className="text-red-600 dark:text-red-400">The passwords don't match.</span>
+            <span className="text-bad">The passwords don't match.</span>
           ) : ready ? (
-            <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-              <CheckIcon width={12} height={12} strokeWidth={3} /> Passwords match
+            <span className="flex items-center gap-1 text-good">
+              <CheckIcon width={14} height={14} strokeWidth={3} /> Passwords match
             </span>
           ) : null}
         </p>
@@ -187,15 +188,15 @@ export function UnlockDialog() {
       }
     >
       {locked && doc ? (
-        <Lead icon={<UnlockIcon width={18} height={18} />} tone="bg-emerald-500/14 text-emerald-600 dark:text-emerald-400">
-          <strong className="block truncate font-medium text-ink" title={doc.name}>
+        <Lead icon={<UnlockIcon width={20} height={20} />} tone="bg-good/14 text-good">
+          <strong className="block truncate font-medium text-ink" {...tip(doc.name)}>
             {doc.name}
           </strong>
           is password-protected and you've opened it with its password. Save a copy that opens without one, or remove the
           password from the file itself.
         </Lead>
       ) : (
-        <Lead icon={<LockIcon width={18} height={18} />} tone="bg-accent-500/14 text-accent-600 dark:text-accent-300">
+        <Lead icon={<LockIcon width={20} height={20} />} tone="bg-accent-500/14 text-accent-600 dark:text-accent-300">
           {doc ? (
             <>
               <strong className="block truncate font-medium text-ink">{doc.name}</strong>

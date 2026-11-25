@@ -10,6 +10,7 @@ import { FontMenu } from './MarkEditor';
 import { Thumb } from './PageCard';
 import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, cx, inputClass, labelClass } from './ui';
+import { tip } from './parts/tip';
 
 function Range({
   label,
@@ -149,7 +150,7 @@ export function WatermarkDialog() {
                         role="radio"
                         aria-checked={on}
                         aria-label={SPOT_NAMES[r * 3 + c]}
-                        title={SPOT_NAMES[r * 3 + c]}
+                        {...tip(SPOT_NAMES[r * 3 + c])}
                         onClick={() => spot(x, y)}
                         className={cx('h-8 w-10 rounded-md ring-1 ring-line', on ? 'bg-accent-500' : 'bg-panel hover:bg-hover')}
                       />
@@ -166,7 +167,7 @@ export function WatermarkDialog() {
             </div>
           </div>
           <Range label="Rotation" value={angle} min={-90} max={90} step={1} shown={`${angle}°`} onChange={(v) => set({ angle: v })} />
-          <button type="button" className="-mt-2 text-xs text-accent-600 hover:underline" onClick={() => set({ angle: null })}>
+          <button type="button" className="-mt-2 text-xs text-accent-700 dark:text-accent-300 hover:underline" onClick={() => set({ angle: null })}>
             Along the diagonal
           </button>
           <Range label="Opacity" value={opts.opacity} min={0.03} max={1} shown={`${Math.round(opts.opacity * 100)}%`} onChange={(opacity) => set({ opacity })} />

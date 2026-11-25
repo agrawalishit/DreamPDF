@@ -31,6 +31,7 @@ import { EASE_OUT, SPEED, reducedMotion } from './parts/motion';
 import { useLayer } from './parts/layers';
 import { useLeave } from './parts/useLeave';
 import { Button, IconButton, cx } from './ui';
+import { tip } from './parts/tip';
 
 /** Floating bar shown while pages are selected. */
 export function SelectionBar() {
@@ -46,19 +47,19 @@ export function SelectionBar() {
         className="anim-rise pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-elevated p-1 pl-3.5 shadow-xl shadow-black/20"
       >
         <span className="mr-2 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{n} selected</span>
-        <Button onClick={() => rotate(selected, -90)} title={`Rotate left (${keyLabel('rotateLeft')})`}>
+        <Button onClick={() => rotate(selected, -90)} tip={`Rotate left (${keyLabel('rotateLeft')})`}>
           <RotateLeftIcon width={16} height={16} />
           <span className="max-sm:hidden">Left</span>
         </Button>
-        <Button onClick={() => rotate(selected, 90)} title={`Rotate right (${keyLabel('rotateRight')})`}>
+        <Button onClick={() => rotate(selected, 90)} tip={`Rotate right (${keyLabel('rotateRight')})`}>
           <RotateRightIcon width={16} height={16} />
           <span className="max-sm:hidden">Right</span>
         </Button>
-        <Button onClick={() => exportSelected()} title={`Save the selected pages as a new PDF (${keyLabel('exportSelected')})`}>
+        <Button onClick={() => exportSelected()} tip={`Save the selected pages as a new PDF (${keyLabel('exportSelected')})`}>
           <ExtractIcon width={16} height={16} />
           <span className="max-sm:hidden">Extract</span>
         </Button>
-        <Button variant="danger" onClick={() => remove(selected)} title={`Delete (${keyLabel('delete')})`}>
+        <Button variant="danger" onClick={() => remove(selected)} tip={`Delete (${keyLabel('delete')})`}>
           <TrashIcon width={16} height={16} />
           <span className="max-sm:hidden">Delete</span>
         </Button>
@@ -127,7 +128,7 @@ export function StatusBar() {
         )}
         {paper && (
           <Item className="max-md:hidden" >
-            <span title={`Size of ${reading ? 'this' : selected ? 'the selected' : 'the first'} page`}>
+            <span {...tip(`Size of ${reading ? 'this' : selected ? 'the selected' : 'the first'} page`)}>
               {paper.name ? `${paper.name} ${paper.orientation.toLowerCase()}` : paper.orientation} · {paper.mm}
             </span>
           </Item>
@@ -135,39 +136,39 @@ export function StatusBar() {
         {fileSize !== undefined && <Item className="max-lg:hidden">{formatBytes(fileSize)}</Item>}
         {ocrPending > 0 && (
           <Item className="max-md:hidden">
-            <span className="flex items-center gap-1.5" title="Reading text on scanned pages, so it can be selected and copied">
+            <span className="flex items-center gap-1.5" {...tip('Reading text on scanned pages, so it can be selected and copied')}>
               <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-2 border-accent-500 border-t-transparent motion-safe:animate-spin" />
               Reading text · {ocrPending} left
             </span>
           </Item>
         )}
-        {doc.numbers && <Item className="max-lg:hidden text-violet-600 dark:text-violet-400"># Page numbers on</Item>}
+        {doc.numbers && <Item className="max-lg:hidden text-tool-stamp"># Page numbers on</Item>}
         {doc.protection && (
-          <Item className="max-md:hidden text-indigo-600 dark:text-indigo-400">
-            <span className="flex items-center gap-1" title="Saved with its password">
-              <LockIcon width={12} height={12} /> Password-protected
+          <Item className="max-md:hidden text-tool-secure">
+            <span className="flex items-center gap-1" {...tip('Saved with its password')}>
+              <LockIcon width={14} height={14} /> Password-protected
             </span>
           </Item>
         )}
-        {doc.dirty && <Item className="max-sm:hidden text-amber-600 dark:text-amber-400">Unsaved changes</Item>}
-        {doc.path && <Item className="min-w-0 shrink max-xl:hidden"><span className="truncate text-ink-faint" title={doc.path}>{doc.path}</span></Item>}
+        {doc.dirty && <Item className="max-sm:hidden text-status">Unsaved changes</Item>}
+        {doc.path && <Item className="min-w-0 shrink max-xl:hidden"><span className="truncate text-ink-faint" {...tip(doc.path)}>{doc.path}</span></Item>}
       </span>
       <div className="flex-1" />
       {reading ? (
         <div className="flex items-center gap-1" aria-label="Zoom">
           <IconButton label={`Zoom out (${keyLabel('zoomOut')})`} className="h-6 w-6" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(nextZoomStep(zoom, -1))}>
-            <MinusIcon width={13} height={13} />
+            <MinusIcon width={14} height={14} />
           </IconButton>
           <button
             type="button"
-            title={`Actual size (${keyLabel('actualSize')})`}
+            {...tip(`Actual size (${keyLabel('actualSize')})`)}
             onClick={() => zoomTo(1)}
             className="h-6 w-12 rounded text-center font-medium text-ink tabular-nums hover:bg-hover"
           >
             {Math.round(zoom * 100)}%
           </button>
           <IconButton label={`Zoom in (${keyLabel('zoomIn')})`} className="h-6 w-6" disabled={zoom >= ZOOM_MAX} onClick={() => zoomTo(nextZoomStep(zoom, 1))}>
-            <PlusIcon width={13} height={13} />
+            <PlusIcon width={14} height={14} />
           </IconButton>
           <IconButton label={`Fit page (${keyLabel('fitPage')})`} className="h-6 w-6" pressed={fit === 'page'} onClick={() => readerApi.fit?.('page')}>
             <FitPageIcon width={14} height={14} />
@@ -182,7 +183,7 @@ export function StatusBar() {
             <FitWidthIcon width={14} height={14} />
           </IconButton>
           <IconButton label={`Smaller thumbnails (${keyLabel('thumbsSmaller')})`} className="h-6 w-6" disabled={thumbSize <= THUMB_MIN} onClick={() => stepThumbSize(-1)}>
-            <MinusIcon width={13} height={13} />
+            <MinusIcon width={14} height={14} />
           </IconButton>
           <input
             type="range"
@@ -195,7 +196,7 @@ export function StatusBar() {
             aria-label="Thumbnail size"
           />
           <IconButton label={`Larger thumbnails (${keyLabel('thumbsBigger')})`} className="h-6 w-6" disabled={thumbSize >= THUMB_MAX} onClick={() => stepThumbSize(1)}>
-            <PlusIcon width={13} height={13} />
+            <PlusIcon width={14} height={14} />
           </IconButton>
         </div>
       )}
@@ -214,7 +215,7 @@ export function EmptyState({ dragging }: { dragging: boolean }) {
     <div className="flex h-full flex-col items-center justify-center overflow-y-auto p-6">
       <div
         className={cx(
-          'anim-pop flex w-full max-w-lg flex-col items-center rounded-2xl border-2 border-dashed px-8 py-12 text-center transition-colors duration-300',
+          'anim-pop flex w-full max-w-lg flex-col items-center rounded-2xl border-2 border-dashed px-8 py-12 text-center transition-colors duration-slow',
           dragging ? 'border-accent-500 bg-accent-500/8' : 'border-line-strong',
         )}
       >

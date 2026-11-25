@@ -20,6 +20,7 @@ import {
   TrashIcon,
   XIcon,
 } from './icons';
+import { EASE_OUT, SPEED } from './parts/motion';
 import { Thumb } from './PageCard';
 import { addBlankPage } from '../pageTools';
 import { readerApi } from './ReadView';
@@ -65,7 +66,7 @@ function RailItem({
   const watermark = useStore((s) => s.docs.find((d) => d.id === s.activeId)?.watermark);
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: page.id,
-    transition: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    transition: { duration: SPEED.mid, easing: EASE_OUT },
   });
   return (
     <li
@@ -83,16 +84,16 @@ function RailItem({
         onClick={(e) => onClick(e, index)}
         onContextMenu={(e) => onContextMenu(e, index)}
         className={cx(
-          'group relative cursor-pointer rounded-lg p-1.5 transition-[background-color,box-shadow] duration-150',
+          'group relative cursor-pointer rounded-lg p-1.5 transition-[background-color,box-shadow] duration-fast',
           isDragging && 'bg-elevated shadow-xl shadow-black/30 ring-1 ring-accent-500',
           !isDragging && (selected ? 'bg-accent-500/15' : current ? 'bg-hover' : 'hover:bg-hover'),
         )}
       >
-        <div className={cx('relative rounded-md transition-shadow duration-150', current && 'ring-2 ring-accent-500')}>
+        <div className={cx('relative rounded-md transition-shadow duration-fast', current && 'ring-2 ring-accent-500')}>
           <Thumb source={source} page={page} size={size} watermark={watermark} height={page.rotation % 180 ? size : Math.round(size * 1.42)} numbers={numbers && { opts: numbers, index, count }} />
           {selected && (
             <span className="anim-in absolute top-1 left-1 grid h-5 w-5 place-items-center rounded-full bg-accent-600 text-white shadow ring-2 ring-white/90 dark:ring-black/40">
-              <CheckIcon width={12} height={12} strokeWidth={3} />
+              <CheckIcon width={14} height={14} strokeWidth={3} />
             </span>
           )}
           {page.rotation !== 0 && (
@@ -215,11 +216,11 @@ export function PageRail({ width }: { width: number }) {
   };
 
   const tools = [
-    { label: `Rotate ${what} left`, icon: <RotateLeftIcon width={15} height={15} />, tone: 'text-sky-500', run: () => rotate(railTargets(), -90) },
-    { label: `Rotate ${what} right`, icon: <RotateRightIcon width={15} height={15} />, tone: 'text-sky-500', run: () => rotate(railTargets(), 90) },
-    { label: `Duplicate ${what}`, icon: <CopyIcon width={15} height={15} />, tone: 'text-violet-500', run: () => duplicate(railTargets()) },
-    { label: `Save ${what} as a new PDF`, icon: <ExtractIcon width={15} height={15} />, tone: 'text-emerald-500', run: extract },
-    { label: `Delete ${what} (${keyLabel('delete')})`, icon: <TrashIcon width={15} height={15} />, tone: 'text-rose-500', run: () => remove(railTargets()) },
+    { label: `Rotate ${what} left`, icon: <RotateLeftIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => rotate(railTargets(), -90) },
+    { label: `Rotate ${what} right`, icon: <RotateRightIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => rotate(railTargets(), 90) },
+    { label: `Duplicate ${what}`, icon: <CopyIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => duplicate(railTargets()) },
+    { label: `Save ${what} as a new PDF`, icon: <ExtractIcon width={16} height={16} />, tone: 'text-tool-new-file', run: extract },
+    { label: `Delete ${what} (${keyLabel('delete')})`, icon: <TrashIcon width={16} height={16} />, tone: 'text-tool-delete', run: () => remove(railTargets()) },
   ];
 
   return (
@@ -285,17 +286,17 @@ export function PageRail({ width }: { width: number }) {
             <MenuList
               onClose={closeMenu}
               items={[
-                { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, onSelect: () => rotate(railTargets(), -90) },
-                { label: 'Rotate right', icon: <RotateRightIcon width={15} />, onSelect: () => rotate(railTargets(), 90) },
-                { label: 'Duplicate', icon: <CopyIcon width={15} />, onSelect: () => duplicate(railTargets()) },
+                { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, onSelect: () => rotate(railTargets(), -90) },
+                { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, onSelect: () => rotate(railTargets(), 90) },
+                { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, onSelect: () => duplicate(railTargets()) },
                 'sep',
-                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={15} />, onSelect: extract },
-                { label: 'Add blank page after', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
-                { label: 'Crop & straighten…', icon: <CropIcon width={15} />, onSelect: () => openTool('crop') },
-                { label: 'Enhance for print…', icon: <SparklesIcon width={15} />, onSelect: () => openTool('enhance') },
-                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={15} />, onSelect: () => openTool('toImages') },
+                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={16} height={16} />, onSelect: extract },
+                { label: 'Add blank page after', icon: <FilePlusIcon width={16} height={16} />, onSelect: () => addBlankPage() },
+                { label: 'Crop & straighten…', icon: <CropIcon width={16} height={16} />, onSelect: () => openTool('crop') },
+                { label: 'Enhance for print…', icon: <SparklesIcon width={16} height={16} />, onSelect: () => openTool('enhance') },
+                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => openTool('toImages') },
                 'sep',
-                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={15} />, shortcut: keyHint('delete'), danger: true, onSelect: () => remove(railTargets()) },
+                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={16} height={16} />, shortcut: keyHint('delete'), danger: true, onSelect: () => remove(railTargets()) },
               ]}
             />
           </div>,

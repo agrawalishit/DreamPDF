@@ -47,7 +47,7 @@ export async function installUpdate(): Promise<void> {
   if (!found) return;
   const s = useStore.getState();
   if (s.docs.some((d) => d.dirty)) {
-    const go = await confirmAction('Updating closes DreamPDF, and some documents have unsaved changes. Update anyway?', 'Update');
+    const go = await confirmAction('Updating closes DreamPDF, and some documents have unsaved changes. Update anyway?', 'Update', { danger: true });
     if (!go) return;
   }
   let total = 0;

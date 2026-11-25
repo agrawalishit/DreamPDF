@@ -9,6 +9,7 @@ import { HIGHLIGHT_COLORS, INK_COLORS, useActiveDoc, useStore } from '../store';
 import { CopyIcon, TrashIcon } from './icons';
 import { pageUnder, readerApi } from './ReadView';
 import { IconButton, cx } from './ui';
+import { tip } from './parts/tip';
 
 /**
  * Highlight, underline and strike out text: a small bar over text that was just selected, and
@@ -243,14 +244,14 @@ export function TextMarkup() {
                 role="radio"
                 aria-checked={c === current}
                 aria-label={shown.mode === 'mark' ? `Colour ${c}` : `Highlight ${c}`}
-                title={shown.mode === 'mark' ? 'Change colour' : `Highlight (${keyLabel('highlightText')})`}
+                {...tip(shown.mode === 'mark' ? 'Change colour' : `Highlight (${keyLabel('highlightText')})`)}
                 onClick={() => {
                   if (shown.mode === 'selection') return apply('highlight', c);
                   useStore.setState(type === 'highlight' ? { highlightColor: c } : { penColor: c });
                   change((a) => ({ ...a, color: c }));
                 }}
                 className={cx(
-                  'h-5 w-5 rounded-full ring-offset-2 ring-offset-elevated transition-[box-shadow,transform] duration-150 hover:scale-115',
+                  'h-5 w-5 rounded-full ring-offset-2 ring-offset-elevated transition-[box-shadow,transform] duration-fast hover:scale-115',
                   c === current ? 'ring-2 ring-accent-500' : 'ring-1 ring-black/15',
                 )}
                 style={{ background: c }}
@@ -285,7 +286,7 @@ export function TextMarkup() {
           {shown.mode === 'mark' && (
             <>
               <span className="mx-1 h-5 w-px bg-line-strong" />
-              <IconButton label="Remove (Delete)" className="hover:text-rose-600" onClick={remove}>
+              <IconButton label="Remove (Delete)" className="hover:text-bad" onClick={remove}>
                 <TrashIcon width={16} height={16} />
               </IconButton>
             </>

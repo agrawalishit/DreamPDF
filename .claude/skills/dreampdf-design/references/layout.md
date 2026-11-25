@@ -28,7 +28,7 @@ The map below is the agreed target (November 2026). Parts not built yet are mark
 
 ## Dialogs and settings
 
-- A dialog has one job, a title that says it, and the result named on its main button ("Compress", not "OK"). Windows order: main button, then Cancel on the right (*planned*; today it's the other way round).
+- A dialog has one job, a title that says it, and the result named on its main button ("Compress", not "OK"). `DialogButtons` puts them in Windows order (main button, then Cancel at the far right; the phone keeps its own). Questions go through `ask` in `lib/confirm.ts`, with `danger` on what loses work so Enter never picks it.
 - Two panes for tools with a preview: options one side, live result the other.
 - Settings: topics on the left with search, about five per topic, one column, at most 1000 px. A switch for on/off, a picker for two or three, a list for many; the same control for the same kind of choice. Applies at once, no Save button. A greyed setting says why.
 - Not settings: thickness, colours, zoom, rulers. Those live with their tool.

@@ -3,6 +3,8 @@
  * its card, going back zooms out onto the card of the page that was being read.
  */
 
+import { EASE_OUT, SPEED, reducedMotion } from '../components/parts/motion';
+
 type Pending = { to: 'read'; rect: DOMRect } | { to: 'pages'; pageId: string };
 
 let pending: Pending | null = null;
@@ -24,8 +26,6 @@ export interface ReaderPlace {
   fitPage?: number;
 }
 
-const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Called by the store just before the view switches (the old view is still on screen). */
 export function noteTransition(to: 'pages' | 'read', pageId: string): void {
@@ -51,14 +51,14 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
   const p = pending;
   pending = null;
   const box = container.getBoundingClientRect();
-  const fade = () => container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: EASE });
+  const fade = () => container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SPEED.fast, easing: EASE_OUT });
   if (!p || p.to !== view || box.width === 0) {
     fade();
     return;
   }
 
   if (p.to === 'read') {
-    if (reduced()) return void fade();
+    if (reducedMotion()) return void fade();
     // Grow out of the card that was opened, once the reader has laid out its pages
     // (otherwise an empty backdrop zooms in and the pages pop in afterwards).
     const ox = p.rect.left + p.rect.width / 2 - box.left;
@@ -72,7 +72,7 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
           { transformOrigin: `${ox}px ${oy}px`, transform: `scale(${s})`, opacity: 0 },
           { transformOrigin: `${ox}px ${oy}px`, transform: 'none', opacity: 1 },
         ],
-        { duration: 420, easing: EASE },
+        { duration: SPEED.slow, easing: EASE_OUT },
       );
     };
     setTimeout(readerReady, 400); // never wait longer than this
@@ -89,7 +89,7 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
   const margin = 16;
   if (cr.top < sr.top + margin) scroller.scrollTop += cr.top - sr.top - margin;
   else if (cr.bottom > sr.bottom - margin) scroller.scrollTop += cr.bottom - sr.bottom + margin;
-  if (reduced()) return void fade();
+  if (reducedMotion()) return void fade();
   const r = card.getBoundingClientRect();
   const ox = r.left + r.width / 2 - box.left;
   const oy = r.top + r.height / 2 - box.top;
@@ -99,6 +99,6 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
       { transformOrigin: `${ox}px ${oy}px`, transform: `scale(${s})`, opacity: 0 },
       { transformOrigin: `${ox}px ${oy}px`, transform: 'none', opacity: 1 },
     ],
-    { duration: 420, easing: EASE },
+    { duration: SPEED.mid, easing: EASE_OUT },
   );
 }

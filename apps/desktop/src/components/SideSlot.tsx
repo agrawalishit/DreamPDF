@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { cx } from './ui';
+import { tip } from './parts/tip';
 
 const GAP = 8;
 
@@ -83,7 +84,7 @@ export function SideSlot({
 
   return (
     <div
-      className={cx('relative shrink-0 overflow-hidden', !resizing && !instant && 'transition-[width] duration-300 ease-[var(--ease-out)]')}
+      className={cx('relative shrink-0 overflow-hidden', !resizing && !instant && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
       style={{ width: shown ? shown + GAP : 0 }}
       aria-hidden={!shown}
     >
@@ -95,7 +96,7 @@ export function SideSlot({
           role="separator"
           aria-orientation="vertical"
           aria-label={`Resize ${label}`}
-          title="Drag to resize · drag fully right to hide · double-click to reset"
+          {...tip('Drag to resize · drag fully right to hide · double-click to reset')}
           className="group absolute top-0 bottom-0 left-0 z-10 cursor-col-resize"
           style={{ width: GAP }}
           onPointerDown={onDown}
@@ -106,7 +107,7 @@ export function SideSlot({
         >
           <span
             className={cx(
-              'absolute inset-y-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-150',
+              'absolute inset-y-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-fast',
               resizing ? 'bg-accent-500' : 'group-hover:bg-accent-500/60',
             )}
           />

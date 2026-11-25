@@ -4,6 +4,7 @@ import { useStore, type Doc, type SplitSide } from '../store';
 import { ChevronDownIcon, SwapIcon, XIcon } from './icons';
 import { ReadView } from './ReadView';
 import { IconButton, MenuList, MiddleTruncate, cx, useDismiss } from './ui';
+import { tip } from './parts/tip';
 
 const MIN_RATIO = 0.2;
 
@@ -18,13 +19,13 @@ function FilePicker({ doc, side }: { doc: Doc; side: SplitSide }) {
       <button
         type="button"
         aria-expanded={open}
-        title={`Change the file on the ${side}`}
+        {...tip(`Change the file on the ${side}`)}
         onClick={() => setOpen((o) => !o)}
         className="flex h-7 max-w-full items-center gap-1 rounded-md px-1.5 text-xs font-medium text-ink hover:bg-hover"
       >
         <MiddleTruncate text={doc.name} title={doc.path ?? doc.name} />
-        {doc.dirty && <span className="shrink-0 text-amber-600 dark:text-amber-400">edited</span>}
-        <ChevronDownIcon width={13} height={13} className="shrink-0 text-ink-muted" />
+        {doc.dirty && <span className="shrink-0 text-status">edited</span>}
+        <ChevronDownIcon width={14} height={14} className="shrink-0 text-ink-muted" />
       </button>
       {open && (
         <div className="absolute top-full left-0 z-30 mt-1">
@@ -90,7 +91,7 @@ export function SplitDropPreview() {
     <>
       <div className="pointer-events-none absolute inset-0 z-30 bg-black/30" />
       <div
-        className="pointer-events-none absolute inset-y-2 z-30 grid place-items-center rounded-xl border-2 border-dashed border-accent-500 bg-accent-500/20 transition-[left,right] duration-100"
+        className="pointer-events-none absolute inset-y-2 z-30 grid place-items-center rounded-xl border-2 border-dashed border-accent-500 bg-accent-500/20 transition-[left,right] duration-fast"
         style={side === 'left' ? { left: 8, right: `calc(${right} + 4px)` } : { left: `calc(${left} + 4px)`, right: 8 }}
       >
         <span className="max-w-[80%] truncate rounded-lg bg-accent-600 px-3 py-1.5 text-[13px] font-medium text-white shadow-lg">{dragged.name}</span>
@@ -153,11 +154,11 @@ export function SplitView() {
         <button
           type="button"
           aria-label="Swap sides"
-          title="Swap sides"
+          {...tip('Swap sides')}
           onClick={() => useStore.getState().swapSplit()}
-          className="absolute top-1/2 left-1/2 grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-accent-500 text-white opacity-0 shadow-lg transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
+          className="absolute top-1/2 left-1/2 grid h-8 w-8 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-accent-500 text-white opacity-0 shadow-lg transition-opacity duration-fast group-hover:opacity-100 focus-visible:opacity-100"
         >
-          <SwapIcon width={15} height={15} />
+          <SwapIcon width={16} height={16} />
         </button>
       </div>
     </div>

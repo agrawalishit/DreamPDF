@@ -10,8 +10,10 @@ import { dirName, formatBytes } from '../lib/format';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
 import { canSplitWith, splitSideAt } from './SplitView';
 import { BookmarkIcon, ColumnsIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
+import { EASE_OUT, SPEED } from './parts/motion';
 import { Thumb } from './PageCard';
 import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss, type MenuItem } from './ui';
+import { tip } from './parts/tip';
 
 /** Dragging the edge narrower than this collapses the panel (like ChatGPT / Claude). */
 const COLLAPSE_AT = 120;
@@ -22,7 +24,7 @@ const GAP = 8;
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
 async function closeDoc(doc: Doc) {
-  if (doc.dirty && !(await confirmAction(`"${doc.name}" has changes that haven't been saved. Close it anyway?`, 'Close'))) {
+  if (doc.dirty && !(await confirmAction(`"${doc.name}" has changes that haven't been saved. Close it anyway?`, 'Close', { danger: true }))) {
     return;
   }
   useStore.getState().closeDoc(doc.id);
@@ -46,7 +48,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   // Drag a tab to reorder (after a few pixels, so clicks still just open it).
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: doc.id,
-    transition: { duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    transition: { duration: SPEED.mid, easing: EASE_OUT },
   });
 
   const store = useStore.getState();
@@ -55,7 +57,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
       ? [
           {
             label: bookmarked ? 'Remove bookmark' : 'Bookmark this file',
-            icon: <BookmarkIcon width={15} className="text-amber-500" />,
+            icon: <BookmarkIcon width={16} height={16} className="text-status" />,
             onSelect: () => toggleBookmark(doc.path!),
           },
           'sep' as const,
@@ -63,29 +65,29 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
       : []),
     ...(split
       ? [
-          { label: 'Show on the left', icon: <ColumnsIcon width={15} />, onSelect: () => store.openSplit(doc.id, 'left') },
-          { label: 'Show on the right', icon: <ColumnsIcon width={15} />, onSelect: () => store.openSplit(doc.id, 'right') },
-          { label: 'Close split screen', icon: <XIcon width={15} />, onSelect: store.closeSplit },
+          { label: 'Show on the left', icon: <ColumnsIcon width={16} height={16} />, onSelect: () => store.openSplit(doc.id, 'left') },
+          { label: 'Show on the right', icon: <ColumnsIcon width={16} height={16} />, onSelect: () => store.openSplit(doc.id, 'right') },
+          { label: 'Close split screen', icon: <XIcon width={16} height={16} />, onSelect: store.closeSplit },
           'sep' as const,
         ]
       : [
-          { label: 'Open in split screen', icon: <ColumnsIcon width={15} />, disabled: store.docs.length < 2, onSelect: () => store.openSplit(doc.id) },
+          { label: 'Open in split screen', icon: <ColumnsIcon width={16} height={16} />, disabled: store.docs.length < 2, onSelect: () => store.openSplit(doc.id) },
           'sep' as const,
         ]),
     ...(doc.path && fileAccess.reveal
       ? [
           {
             label: 'Show in Explorer',
-            icon: <FolderIcon width={15} />,
+            icon: <FolderIcon width={16} height={16} />,
             onSelect: () => fileAccess.reveal?.(doc.path!).catch((e) => store.toast('error', String(e))),
           },
           'sep' as const,
         ]
       : []),
-    { label: 'Close', icon: <XIcon width={15} />, shortcut: 'Middle-click', onSelect: () => closeDoc(doc) },
+    { label: 'Close', icon: <XIcon width={16} height={16} />, shortcut: 'Middle-click', onSelect: () => closeDoc(doc) },
     {
       label: 'Close other files',
-      icon: <XIcon width={15} />,
+      icon: <XIcon width={16} height={16} />,
       disabled: useStore.getState().docs.length < 2,
       onSelect: async () => {
         for (const d of useStore.getState().docs) if (d.id !== doc.id) await closeDoc(d);
@@ -106,7 +108,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
         aria-selected={active}
         {...listeners}
         className={cx(
-          'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-[background-color,box-shadow] duration-200',
+          'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-[background-color,box-shadow] duration-mid',
           isDragging && 'bg-elevated shadow-xl shadow-black/25 ring-1 ring-accent-500',
           !isDragging &&
             (dropTarget
@@ -122,18 +124,18 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
           e.preventDefault();
           setMenu({ x: e.clientX, y: e.clientY });
         }}
-        title={doc.path ?? doc.name}
+        {...tip(doc.path ?? doc.name)}
       >
         {/* Colour of the file (merge documents show it per page) */}
         <span
-          className={cx('absolute top-2 bottom-2 left-0 w-[3px] rounded-full transition-opacity duration-300', !active && 'opacity-70')}
+          className={cx('absolute top-2 bottom-2 left-0 w-[3px] rounded-full transition-opacity duration-slow', !active && 'opacity-70')}
           style={{ background: doc.kind === 'merge' ? 'var(--color-accent-500)' : (color ?? 'transparent') }}
         />
         <span className="relative grid h-11 w-9 shrink-0 place-items-center overflow-hidden rounded-[5px] bg-tile">
           {first ? (
             <Thumb source={source} page={first} size={44} />
           ) : (
-            <FileIcon width={15} height={15} className="text-ink-faint" />
+            <FileIcon width={16} height={16} className="text-ink-faint" />
           )}
           {doc.kind === 'merge' && (
             <span className="absolute right-0 bottom-0 grid h-4 w-4 place-items-center rounded-tl-[4px] bg-accent-600 text-white">
@@ -142,23 +144,23 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
           )}
         </span>
         {/* Full width for the name; it only makes room for the buttons while hovered. */}
-        <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-14 group-hover:pr-14">
+        <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-fast group-focus-within:pr-14 group-hover:pr-14">
           <span className={cx('flex items-center gap-1 text-[13px] text-ink', active && 'font-semibold')}>
             <MiddleTruncate text={doc.name} title={doc.path ?? doc.name} />
             {side && (
-              <span title={`In split screen, on the ${side}`} className="shrink-0 rounded bg-accent-500/14 px-1 text-xs font-medium text-accent-600 dark:text-accent-300">
+              <span {...tip(`In split screen, on the ${side}`)} className="shrink-0 rounded bg-accent-500/14 px-1 text-xs font-medium text-accent-600 dark:text-accent-300">
                 {side === 'left' ? 'L' : 'R'}
               </span>
             )}
             {doc.protection && (
-              <LockIcon width={11} height={11} className="shrink-0 text-indigo-500 dark:text-indigo-400" aria-label="Password-protected" />
+              <LockIcon width={14} height={14} className="shrink-0 text-tool-secure" aria-label="Password-protected" />
             )}
             {bookmarked && (
               <BookmarkIcon
-                width={11}
-                height={11}
+                width={14}
+                height={14}
                 fill="currentColor"
-                className="shrink-0 text-amber-500 dark:text-amber-400"
+                className="shrink-0 text-status"
                 aria-label="Bookmarked"
               />
             )}
@@ -174,12 +176,12 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
             {doc.dirty && (
               <>
                 <span aria-hidden>·</span>
-                <span className="text-amber-600 dark:text-amber-400">edited</span>
+                <span className="text-status">edited</span>
               </>
             )}
           </span>
         </span>
-        <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within:opacity-100 group-hover:opacity-100">
+        <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100">
           <IconButton
             label="More"
             className="h-6 w-6"
@@ -199,7 +201,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
               closeDoc(doc);
             }}
           >
-            <XIcon width={13} height={13} />
+            <XIcon width={14} height={14} />
           </IconButton>
         </span>
       </div>
@@ -232,20 +234,20 @@ function BookmarkRow({ b }: { b: Bookmark }) {
       <div
         role="button"
         tabIndex={0}
-        title={available ? `${b.path}\nSaved copy: ${b.stored}` : `Missing: ${b.path}`}
+        {...tip(available ? `${b.path}\nSaved copy: ${b.stored}` : `Missing: ${b.path}`)}
         onClick={() => available && openBookmark(b.path)}
         onKeyDown={(e) => e.key === 'Enter' && available && openBookmark(b.path)}
         className={cx(
-          'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-colors duration-150',
+          'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-colors duration-fast',
           available ? 'hover:bg-hover' : 'opacity-55',
         )}
       >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-amber-500/14 text-amber-600 dark:text-amber-400">
-          <BookmarkIcon width={15} height={15} fill="currentColor" />
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-status/14 text-status">
+          <BookmarkIcon width={16} height={16} fill="currentColor" />
         </span>
-        <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-150 group-focus-within:pr-7 group-hover:pr-7">
+        <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-fast group-focus-within:pr-7 group-hover:pr-7">
           <MiddleTruncate text={b.name} className="text-[13px] text-ink" />
-          <span className={cx('mt-0.5 block truncate text-xs', b.exists ? 'text-ink-faint' : 'text-amber-600 dark:text-amber-400')}>
+          <span className={cx('mt-0.5 block truncate text-xs', b.exists ? 'text-ink-faint' : 'text-status')}>
             {status}
           </span>
         </span>
@@ -257,7 +259,7 @@ function BookmarkRow({ b }: { b: Bookmark }) {
             toggleBookmark(b.path);
           }}
         >
-          <XIcon width={13} height={13} />
+          <XIcon width={14} height={14} />
         </IconButton>
       </div>
     </li>
@@ -273,8 +275,8 @@ function Bookmarks() {
   if (list.length === 0) {
     return (
       <div className="px-5 py-8 text-center">
-        <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-xl bg-amber-500/14 text-amber-600 dark:text-amber-400">
-          <BookmarkIcon width={18} height={18} />
+        <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-xl bg-status/14 text-status">
+          <BookmarkIcon width={20} height={20} />
         </span>
         <p className="text-[13px] font-medium text-ink">No bookmarks yet</p>
         <p className="mt-1 text-xs leading-relaxed text-ink-faint">
@@ -293,7 +295,7 @@ function Bookmarks() {
       </ul>
       <div className="px-2 pt-2">
         <Button className="h-7 w-full text-xs text-ink-muted" onClick={() => bm.showFolder().catch((e) => useStore.getState().toast('error', String(e)))}>
-          <FolderIcon width={13} height={13} /> Show saved copies
+          <FolderIcon width={14} height={14} /> Show saved copies
         </Button>
       </div>
     </>
@@ -398,7 +400,7 @@ export function Sidebar() {
     <aside
       aria-label="Files and bookmarks"
       aria-hidden={shown === 0}
-      className={cx('relative shrink-0 overflow-hidden', !resizing && 'transition-[width] duration-300 ease-[var(--ease-out)]')}
+      className={cx('relative shrink-0 overflow-hidden', !resizing && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
       style={{ width: shown === 0 ? 0 : shown + GAP }}
     >
       {/* Fixed-width content so text doesn't reflow while the panel animates. */}
@@ -414,7 +416,7 @@ export function Sidebar() {
               {
                 value: 'files',
                 label: (
-                  <span className="flex min-w-0 items-center gap-1.5" title="Files">
+                  <span className="flex min-w-0 items-center gap-1.5" {...tip('Files')}>
                     <FilesIcon width={14} height={14} className="shrink-0" />
                     <span className="truncate">Files</span>
                   </span>
@@ -423,7 +425,7 @@ export function Sidebar() {
               {
                 value: 'bookmarks',
                 label: (
-                  <span className="flex min-w-0 items-center gap-1.5" title="Bookmarks">
+                  <span className="flex min-w-0 items-center gap-1.5" {...tip('Bookmarks')}>
                     <BookmarkIcon width={14} height={14} className="shrink-0" />
                     <span className="truncate @max-[12.5rem]:hidden">Bookmarks</span>
                     {bookmarkCount > 0 && <span className="shrink-0 text-xs text-ink-faint tabular-nums">{bookmarkCount}</span>}
@@ -441,9 +443,9 @@ export function Sidebar() {
                   variant="outline"
                   className="h-9 w-full ring-accent-500/50 text-accent-700 hover:bg-accent-500/10 dark:text-accent-300"
                   onClick={() => pickAndOpen()}
-                  title="Open PDFs or images (Ctrl+O)"
+                  tip="Open PDFs or images (Ctrl+O)"
                 >
-                  <PlusIcon width={15} height={15} /> Add files
+                  <PlusIcon width={16} height={16} /> Add files
                 </Button>
               </div>
               {files.length > 0 && section('Files', files)}
@@ -463,7 +465,7 @@ export function Sidebar() {
           role="separator"
           aria-orientation="vertical"
           aria-label="Resize files panel"
-          title="Drag to resize · drag fully left to hide · double-click to reset"
+          {...tip('Drag to resize · drag fully left to hide · double-click to reset')}
           className="group absolute top-0 right-0 bottom-0 z-10 cursor-col-resize"
           style={{ width: GAP }}
           onPointerDown={onHandleDown}
@@ -474,7 +476,7 @@ export function Sidebar() {
         >
           <span
             className={cx(
-              'absolute inset-y-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-150',
+              'absolute inset-y-3 left-1/2 w-0.5 -translate-x-1/2 rounded-full transition-colors duration-fast',
               resizing ? 'bg-accent-500' : 'group-hover:bg-accent-500/60',
             )}
           />

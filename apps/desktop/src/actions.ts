@@ -342,7 +342,7 @@ export async function printActive(): Promise<void> {
 /** Really close DreamPDF (the window's X only hides it), after warning about unsaved changes. */
 export async function quitApp(): Promise<void> {
   const dirty = useStore.getState().docs.some((d) => d.dirty);
-  if (dirty && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit'))) return;
+  if (dirty && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit', { danger: true }))) return;
   await rememberNow();
   await invoke('quit_app');
 }

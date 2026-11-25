@@ -14,7 +14,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+/** The checkout being worked in: a worktree session's own, which isn't always where this hook is run from. */
+function checkout(from) {
+  for (let d = from; d && d !== dirname(d); d = dirname(d)) if (existsSync(join(d, 'scripts/design-check.mjs'))) return d;
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+}
 const UI_FILE = /apps[\\/]+desktop[\\/]+src[\\/].*\.(tsx|css)$|apps[\\/]+desktop[\\/]+src[\\/]+lib[\\/]+(shortcuts|theme|viewTransition)\.ts$/i;
 /** A shell command that writes to an interface file (sed -i, >, tee, patch, git apply, a script...). */
 const UI_COMMAND = /(src[\\/]+components|index\.css|\.tsx)/i;
@@ -39,6 +43,7 @@ try {
     } else if (t.file_path ? UI_FILE.test(t.file_path) : t.command && UI_COMMAND.test(t.command) && WRITES.test(t.command)) {
       const first = !state.changed;
       state.changed = true;
+      state.root = checkout(t.file_path ? dirname(t.file_path) : input.cwd);
       save();
       if (first && !state.skill) {
         answer({
@@ -54,7 +59,7 @@ try {
     const reasons = [];
     if (!state.skill)
       reasons.push('Interface files were changed but the dreampdf-design skill was not loaded. Load it and do its "After" steps (screenshots, scorecard with at least three weaknesses).');
-    const check = spawnSync(process.execPath, [join(root, 'scripts/design-check.mjs')], { encoding: 'utf8', timeout: 20000 });
+    const check = spawnSync(process.execPath, [join(state.root ?? checkout(input.cwd), 'scripts/design-check.mjs')], { encoding: 'utf8', timeout: 20000 });
     if (check.status === 1) reasons.push(`The design check fails:\n${(check.stderr || '').trim().slice(0, 3000)}`);
     if (reasons.length) answer({ decision: 'block', reason: reasons.join('\n\n') });
     else {

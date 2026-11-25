@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { STROKE_RANGE, useStore, type StrokeTool } from '../store';
 import { ChevronDownIcon } from './icons';
 import { cx, useDismiss } from './ui';
+import { tip } from './parts/tip';
 
 const INK = [
   '#000000', '#4b5563', '#9ca3af', '#7f1d1d', '#e11d48', '#ef4444',
@@ -41,11 +42,11 @@ function Swatch({ color, active, onClick, size = 'h-6 w-6' }: { color: string; a
       role="radio"
       aria-checked={!!active}
       aria-label={color}
-      title={color}
+      {...tip(color)}
       onClick={onClick}
       className={cx(
         size,
-        'rounded-full ring-offset-2 ring-offset-elevated transition-[box-shadow,transform] duration-150 hover:scale-110',
+        'rounded-full ring-offset-2 ring-offset-elevated transition-[box-shadow,transform] duration-fast hover:scale-110',
         active ? 'ring-2 ring-accent-500' : 'ring-1 ring-black/15',
       )}
       style={{ background: color }}
@@ -93,11 +94,11 @@ export function ColorPicker({
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        {...tip(label)}
         className="flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-hover active:scale-[0.97]"
       >
         {trigger ?? <span className="h-5 w-5 rounded-full ring-1 ring-black/15" style={{ background: value ?? NO_COLOR }} />}
-        <ChevronDownIcon width={13} height={13} className="text-ink-muted" />
+        <ChevronDownIcon width={14} height={14} className="text-ink-muted" />
       </button>
       {open && (
         <div className="anim-menu absolute top-full left-0 z-30 mt-1.5 w-[15.5rem] rounded-xl border border-line bg-elevated p-3 shadow-xl shadow-black/20">
@@ -175,13 +176,13 @@ export function ThicknessPicker({ tool, color }: { tool: StrokeTool; color: stri
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-label={`Thickness: ${width} pt`}
-        title={`Thickness: ${width} pt`}
+        {...tip(`Thickness: ${width} pt`)}
         className="flex h-8 items-center gap-1 rounded-md px-1.5 transition-colors hover:bg-hover active:scale-[0.97]"
       >
         <span className="flex h-5 w-6 items-center">
           <span className="w-full rounded-full ring-1 ring-black/10" style={{ height: preview(width), background: color, opacity: highlighter ? 0.7 : 1 }} />
         </span>
-        <ChevronDownIcon width={13} height={13} className="text-ink-muted" />
+        <ChevronDownIcon width={14} height={14} className="text-ink-muted" />
       </button>
       {open && (
         <div className="anim-menu absolute top-full left-0 z-30 mt-1.5 w-56 rounded-xl border border-line bg-elevated p-3 shadow-xl shadow-black/20">
@@ -207,7 +208,7 @@ export function ThicknessPicker({ tool, color }: { tool: StrokeTool; color: stri
                 role="radio"
                 aria-checked={w === width}
                 aria-label={`${w} pt`}
-                title={`${w} pt`}
+                {...tip(`${w} pt`)}
                 onClick={() => setWidth(tool, w)}
                 className={cx('grid h-8 place-items-center rounded-md px-2 hover:bg-hover', w === width && 'bg-accent-500/14 ring-1 ring-accent-500')}
               >

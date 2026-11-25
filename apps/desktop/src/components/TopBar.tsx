@@ -41,6 +41,7 @@ import {
 } from './icons';
 import { addBlankPage } from '../pageTools';
 import { Button, Divider, IconButton, MenuList, cx, useDismiss, type MenuItem } from './ui';
+import { tip } from './parts/tip';
 
 function useMenu() {
   const [open, setOpen] = useState(false);
@@ -70,17 +71,17 @@ function ToolButton({
   return (
     <button
       type="button"
-      title={title ?? label}
+      {...tip(title ?? label)}
       disabled={disabled}
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
         'group flex h-11 min-w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 text-xs font-medium',
-        'transition-[background-color,color,transform] duration-150 enabled:active:scale-[0.96] disabled:opacity-40',
+        'transition-[background-color,color,transform] duration-fast enabled:active:scale-[0.96] disabled:opacity-40',
         pressed ? 'bg-accent-500/14 text-accent-700 dark:text-accent-300' : 'text-ink-muted enabled:hover:bg-hover enabled:hover:text-ink',
       )}
     >
-      <span className={cx('transition-transform duration-200 group-enabled:group-hover:-translate-y-px', tone)}>{icon}</span>
+      <span className={cx('transition-transform duration-mid group-enabled:group-hover:-translate-y-px', tone)}>{icon}</span>
       {label}
     </button>
   );
@@ -155,86 +156,86 @@ export function TopBar() {
 
   const quick: { item: MenuItem; short: string; tone: string; big: ReactNode; title: string }[] = [
     {
-      item: { label: 'Rotate left', icon: <RotateLeftIcon width={15} className="text-sky-500" />, disabled: !pageTargets.size, onSelect: () => rotate(pageTargets, -90) },
+      item: { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} className="text-tool-arrange" />, disabled: !pageTargets.size, onSelect: () => rotate(pageTargets, -90) },
       short: 'Rotate left',
-      tone: 'text-sky-500',
-      big: <RotateLeftIcon width={18} height={18} />,
+      tone: 'text-tool-arrange',
+      big: <RotateLeftIcon width={20} height={20} />,
       title: `Rotate ${pageText} left (${keyLabel('rotateLeft')})`,
     },
     {
-      item: { label: 'Rotate right', icon: <RotateRightIcon width={15} className="text-sky-500" />, disabled: !pageTargets.size, onSelect: () => rotate(pageTargets, 90) },
+      item: { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} className="text-tool-arrange" />, disabled: !pageTargets.size, onSelect: () => rotate(pageTargets, 90) },
       short: 'Rotate right',
-      tone: 'text-sky-500',
-      big: <RotateRightIcon width={18} height={18} />,
+      tone: 'text-tool-arrange',
+      big: <RotateRightIcon width={20} height={20} />,
       title: `Rotate ${pageText} right (${keyLabel('rotateRight')})`,
     },
     {
-      item: { label: 'Delete pages', icon: <TrashIcon width={15} className="text-rose-500" />, disabled: !pageTargets.size, onSelect: () => remove(pageTargets) },
+      item: { label: 'Delete pages', icon: <TrashIcon width={16} height={16} className="text-tool-delete" />, disabled: !pageTargets.size, onSelect: () => remove(pageTargets) },
       short: 'Delete',
-      tone: 'text-rose-500',
-      big: <TrashIcon width={18} height={18} />,
+      tone: 'text-tool-delete',
+      big: <TrashIcon width={20} height={20} />,
       title: `Delete ${pageText} (${keyLabel('delete')})`,
     },
     {
-      item: { label: 'Insert pages…', icon: <FilesIcon width={15} className="text-sky-500" />, disabled: !doc, onSelect: () => setDialog('insert') },
+      item: { label: 'Insert pages…', icon: <FilesIcon width={16} height={16} className="text-tool-arrange" />, disabled: !doc, onSelect: () => setDialog('insert') },
       short: 'Insert',
-      tone: 'text-sky-500',
-      big: <FilesIcon width={18} height={18} />,
+      tone: 'text-tool-arrange',
+      big: <FilesIcon width={20} height={20} />,
       title: 'Insert pages from open files or your computer',
     },
     {
-      item: { label: 'Crop & straighten…', icon: <CropIcon width={15} className="text-teal-500" />, disabled: !hasPages, onSelect: () => setDialog('crop') },
+      item: { label: 'Crop & straighten…', icon: <CropIcon width={16} height={16} className="text-tool-look" />, disabled: !hasPages, onSelect: () => setDialog('crop') },
       short: 'Crop',
-      tone: 'text-teal-500',
-      big: <CropIcon width={18} height={18} />,
+      tone: 'text-tool-look',
+      big: <CropIcon width={20} height={20} />,
       title: `Crop or straighten ${pageText}`,
     },
     {
-      item: { label: 'Enhance for print…', icon: <SparklesIcon width={15} className="text-fuchsia-500" />, disabled: !hasPages, onSelect: () => setDialog('enhance') },
+      item: { label: 'Enhance for print…', icon: <SparklesIcon width={16} height={16} className="text-tool-look" />, disabled: !hasPages, onSelect: () => setDialog('enhance') },
       short: 'Enhance',
-      tone: 'text-fuchsia-500',
-      big: <SparklesIcon width={18} height={18} />,
+      tone: 'text-tool-look',
+      big: <SparklesIcon width={20} height={20} />,
       title: `Clean up ${pageText} for printing`,
     },
     {
       item: {
         label: 'Compress PDF…',
-        icon: <CompressIcon width={15} className="text-lime-600 dark:text-lime-400" />,
+        icon: <CompressIcon width={16} height={16} className="text-tool-new-file" />,
         disabled: !hasPages,
         onSelect: () => setDialog('compress'),
       },
       short: 'Compress',
-      tone: 'text-lime-600 dark:text-lime-400',
-      big: <CompressIcon width={18} height={18} />,
+      tone: 'text-tool-new-file',
+      big: <CompressIcon width={20} height={20} />,
       title: 'Make the PDF smaller',
     },
   ];
 
   const moreItems: (MenuItem | 'sep')[] = [
     ...(narrow ? [...quick.map((q) => q.item), 'sep' as const] : []),
-    { label: 'Add blank page', icon: <FilePlusIcon width={15} className="text-sky-500" />, disabled: !doc, onSelect: () => addBlankPage() },
+    { label: 'Add blank page', icon: <FilePlusIcon width={16} height={16} className="text-tool-arrange" />, disabled: !doc, onSelect: () => addBlankPage() },
     'sep',
-    { label: 'Merge PDFs…', icon: <MergeIcon width={15} className="text-accent-500" />, onSelect: () => setDialog('merge') },
-    { label: 'Split…', icon: <ScissorsIcon width={15} className="text-amber-500" />, disabled: !hasPages, onSelect: () => setDialog('split') },
-    { label: 'Extract pages…', icon: <ExtractIcon width={15} className="text-emerald-500" />, disabled: !hasPages, onSelect: () => setDialog('extract') },
+    { label: 'Merge PDFs…', icon: <MergeIcon width={16} height={16} className="text-accent-500" />, onSelect: () => setDialog('merge') },
+    { label: 'Split…', icon: <ScissorsIcon width={16} height={16} className="text-tool-new-file" />, disabled: !hasPages, onSelect: () => setDialog('split') },
+    { label: 'Extract pages…', icon: <ExtractIcon width={16} height={16} className="text-tool-new-file" />, disabled: !hasPages, onSelect: () => setDialog('extract') },
     {
       label: numbersOn ? 'Page numbers (on)…' : 'Page numbers…',
-      icon: <HashIcon width={15} className="text-violet-500" />,
+      icon: <HashIcon width={16} height={16} className="text-tool-stamp" />,
       disabled: !hasPages,
       onSelect: () => setDialog('pageNumbers'),
     },
     {
       label: watermarkOn ? 'Watermark (on)…' : 'Watermark…',
-      icon: <DropletIcon width={15} className="text-cyan-500" />,
+      icon: <DropletIcon width={16} height={16} className="text-tool-stamp" />,
       disabled: !hasPages,
       onSelect: () => setDialog('watermark'),
     },
     'sep',
-    { label: 'Lock with password…', icon: <LockIcon width={15} className="text-indigo-500" />, disabled: !hasPages, onSelect: () => setDialog('lock') },
-    { label: 'Remove password…', icon: <UnlockIcon width={15} className="text-indigo-500" />, onSelect: () => setDialog('unlock') },
+    { label: 'Lock with password…', icon: <LockIcon width={16} height={16} className="text-tool-secure" />, disabled: !hasPages, onSelect: () => setDialog('lock') },
+    { label: 'Remove password…', icon: <UnlockIcon width={16} height={16} className="text-tool-secure" />, onSelect: () => setDialog('unlock') },
     'sep',
-    { label: 'Images to PDF…', icon: <ImageIcon width={15} className="text-pink-500" />, onSelect: () => setDialog('imagesToPdf') },
-    { label: 'PDF to images…', icon: <ImageDownIcon width={15} className="text-pink-500" />, disabled: !hasPages, onSelect: () => setDialog('toImages') },
+    { label: 'Images to PDF…', icon: <ImageIcon width={16} height={16} className="text-tool-new-file" />, onSelect: () => setDialog('imagesToPdf') },
+    { label: 'PDF to images…', icon: <ImageDownIcon width={16} height={16} className="text-tool-new-file" />, disabled: !hasPages, onSelect: () => setDialog('toImages') },
   ];
 
   return (
@@ -246,7 +247,7 @@ export function TopBar() {
           pressed={sidebarOpen}
           onClick={() => setSidebarOpen(!sidebarOpen)}
         >
-          <SidebarIcon width={17} height={17} />
+          <SidebarIcon width={20} height={20} />
         </IconButton>
         <Brand />
 
@@ -254,7 +255,7 @@ export function TopBar() {
         <Button
           variant={hasDocs ? 'outline' : 'primary'}
           onClick={() => pickAndOpen()}
-          title={`Open PDFs or images (${keyLabel('open')})`}
+          tip={`Open PDFs or images (${keyLabel('open')})`}
           className="h-9 px-3"
         >
           <FolderIcon width={16} height={16} />
@@ -264,10 +265,10 @@ export function TopBar() {
         <Divider />
 
         <IconButton label={`Undo (${keyLabel('undo')})`} disabled={!doc?.past.length} onClick={undo}>
-          <UndoIcon width={17} height={17} />
+          <UndoIcon width={20} height={20} />
         </IconButton>
         <IconButton label={`Redo (${keyLabel('redo')})`} disabled={!doc?.future.length} onClick={redo}>
-          <RedoIcon width={17} height={17} />
+          <RedoIcon width={20} height={20} />
         </IconButton>
 
         <Divider />
@@ -289,7 +290,7 @@ export function TopBar() {
         )}
 
         <div ref={tools.ref} className="relative">
-          <Button onClick={() => tools.setOpen((o) => !o)} aria-expanded={tools.open} pressed={tools.open} title="More tools">
+          <Button onClick={() => tools.setOpen((o) => !o)} aria-expanded={tools.open} pressed={tools.open} tip="More tools">
             <ToolsIcon width={16} height={16} />
             <span className="@max-[40rem]:hidden">More tools</span>
             <ChevronDownIcon width={14} height={14} className="-mr-0.5 text-ink-muted" />
@@ -302,14 +303,14 @@ export function TopBar() {
         </div>
 
         {numbersOn && (
-          <Button pressed onClick={() => setDialog('pageNumbers')} title="Page numbers are added when you save">
-            <HashIcon width={15} height={15} />
+          <Button pressed onClick={() => setDialog('pageNumbers')} tip="Page numbers are added when you save">
+            <HashIcon width={16} height={16} />
             <span className="@max-[86rem]:hidden">Numbers on</span>
           </Button>
         )}
         {watermarkOn && (
-          <Button pressed onClick={() => setDialog('watermark')} title="The watermark is added when you save">
-            <DropletIcon width={15} height={15} />
+          <Button pressed onClick={() => setDialog('watermark')} tip="The watermark is added when you save">
+            <DropletIcon width={16} height={16} />
             <span className="@max-[86rem]:hidden">Watermark on</span>
           </Button>
         )}
@@ -319,8 +320,8 @@ export function TopBar() {
         {update && (
           <Button
             variant="outline"
-            className="h-9 shrink-0 border-accent-500 px-2.5 text-accent-600"
-            title={update.notes ? `DreamPDF ${update.version}: ${update.notes}` : `Update to DreamPDF ${update.version}`}
+            className="h-9 shrink-0 border-accent-500 px-2.5 text-accent-700 dark:text-accent-300"
+            tip={update.notes ? `DreamPDF ${update.version}: ${update.notes}` : `Update to DreamPDF ${update.version}`}
             onClick={() => installUpdate()}
           >
             <DownloadIcon width={16} height={16} />
@@ -342,16 +343,16 @@ export function TopBar() {
             pressed={inPages ? previewOpen : railOpen}
             onClick={() => (inPages ? setPreviewOpen(!previewOpen) : setRailOpen(!railOpen))}
           >
-            <PanelRightIcon width={17} height={17} />
+            <PanelRightIcon width={20} height={20} />
           </IconButton>
         )}
         {isTauri() && (
-          <IconButton label="Quit DreamPDF" className="hover:text-rose-500" onClick={() => quitApp()}>
-            <PowerIcon width={17} height={17} />
+          <IconButton label="Quit DreamPDF" className="hover:text-tool-delete" onClick={() => quitApp()}>
+            <PowerIcon width={20} height={20} />
           </IconButton>
         )}
         <IconButton label="Settings" onClick={() => setDialog('settings')}>
-          <SettingsIcon width={17} height={17} />
+          <SettingsIcon width={20} height={20} />
         </IconButton>
 
         {printPinned && (
@@ -360,7 +361,7 @@ export function TopBar() {
             className="ml-1 h-9 px-3"
             disabled={!hasPages}
             onClick={() => printActive()}
-            title={`Print (${keyLabel('print')})`}
+            tip={`Print (${keyLabel('print')})`}
           >
             <PrinterIcon width={16} height={16} />
             <span className="@max-[52rem]:hidden">Print</span>
@@ -373,7 +374,7 @@ export function TopBar() {
             className="h-9 rounded-r-none pr-3 pl-3"
             disabled={!hasPages}
             onClick={() => save()}
-            title={`${doc?.path ? 'Save changes to the file' : 'Save as a PDF file'} (${keyLabel('save')})`}
+            tip={`${doc?.path ? 'Save changes to the file' : 'Save as a PDF file'} (${keyLabel('save')})`}
           >
             <SaveIcon width={16} height={16} /> Save
           </Button>
@@ -385,7 +386,7 @@ export function TopBar() {
             aria-expanded={exportMenu.open}
             onClick={() => exportMenu.setOpen((o) => !o)}
           >
-            <ChevronDownIcon width={15} height={15} />
+            <ChevronDownIcon width={16} height={16} />
           </Button>
           {exportMenu.open && (
             <div className="absolute top-full right-0 z-30 mt-1.5">
@@ -394,24 +395,24 @@ export function TopBar() {
                 items={[
                   {
                     label: doc?.path ? 'Save (replace original)' : 'Save…',
-                    icon: <SaveIcon width={15} />,
+                    icon: <SaveIcon width={16} height={16} />,
                     shortcut: keyHint('save'),
                     onSelect: save,
                   },
-                  { label: 'Save a copy…', icon: <DownloadIcon width={15} />, shortcut: keyHint('saveCopy'), onSelect: saveCopy },
+                  { label: 'Save a copy…', icon: <DownloadIcon width={16} height={16} />, shortcut: keyHint('saveCopy'), onSelect: saveCopy },
                   {
                     label: selectedCount ? `Export ${selectedCount} selected pages` : 'Export selected pages',
-                    icon: <ExtractIcon width={15} />,
+                    icon: <ExtractIcon width={16} height={16} />,
                     shortcut: keyHint('exportSelected'),
                     disabled: !selectedCount,
                     onSelect: exportSelected,
                   },
                   'sep',
-                  { label: 'Split into files…', icon: <ScissorsIcon width={15} />, onSelect: () => setDialog('split') },
+                  { label: 'Split into files…', icon: <ScissorsIcon width={16} height={16} />, onSelect: () => setDialog('split') },
                   'sep',
                   {
                     label: 'Print…',
-                    icon: <PrinterIcon width={15} />,
+                    icon: <PrinterIcon width={16} height={16} />,
                     shortcut: keyHint('print'),
                     onSelect: printActive,
                     pin: {

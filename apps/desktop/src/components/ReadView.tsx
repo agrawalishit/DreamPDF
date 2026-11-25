@@ -23,6 +23,7 @@ import { Rulers, startGuideDrag } from './Rulers';
 import { IS_PHONE } from '../lib/phone';
 import { haptic } from '../lib/haptics';
 import { MenuList, cx, useDismiss } from './ui';
+import { tip } from './parts/tip';
 
 // Space around the pages (px). On a phone the pages use the width, and clear the bars over them.
 const PAD = IS_PHONE ? 6 : 24;
@@ -661,7 +662,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     >
       <div
         ref={innerRef}
-        className={cx('mx-auto flex w-fit min-w-full flex-col items-center transition-opacity duration-300', ready ? 'opacity-100' : 'opacity-0')}
+        className={cx('mx-auto flex w-fit min-w-full flex-col items-center transition-opacity duration-slow', ready ? 'opacity-100' : 'opacity-0')}
         style={{ padding: PADDING, gap: GAP }}
       >
         {pages.map((p, i) => (
@@ -726,7 +727,7 @@ function PageMenu({
             ? [
                 {
                   label: 'Copy text',
-                  icon: <CopyIcon width={15} />,
+                  icon: <CopyIcon width={16} height={16} />,
                   onSelect: () => void navigator.clipboard.writeText(text).catch(() => s.toast('error', "The text couldn't be copied.")),
                 },
                 'sep' as const,
@@ -734,19 +735,19 @@ function PageMenu({
             : []),
           {
             label: 'Crop & straighten…',
-            icon: <CropIcon width={15} />,
+            icon: <CropIcon width={16} height={16} />,
             onSelect: () => {
               s.select(id, 'single');
               s.setDialog('crop');
             },
           },
-          { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, onSelect: () => s.rotate(one, -90) },
-          { label: 'Rotate right', icon: <RotateRightIcon width={15} />, onSelect: () => s.rotate(one, 90) },
-          { label: 'Duplicate', icon: <CopyIcon width={15} />, onSelect: () => s.duplicate(one) },
+          { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, onSelect: () => s.rotate(one, -90) },
+          { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, onSelect: () => s.rotate(one, 90) },
+          { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, onSelect: () => s.duplicate(one) },
           'sep',
-          { label: 'Copy image', icon: <ImageIcon width={15} />, onSelect: () => void copyPageImage(doc, index) },
-          { label: 'Save page as image…', icon: <ImageDownIcon width={15} />, onSelect: () => void savePageImage(doc, index) },
-          { label: 'Save page as PDF…', icon: <ExtractIcon width={15} />, onSelect: () => void savePagePdf(doc, index) },
+          { label: 'Copy image', icon: <ImageIcon width={16} height={16} />, onSelect: () => void copyPageImage(doc, index) },
+          { label: 'Save page as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => void savePageImage(doc, index) },
+          { label: 'Save page as PDF…', icon: <ExtractIcon width={16} height={16} />, onSelect: () => void savePagePdf(doc, index) },
         ]}
       />
     </div>
@@ -761,15 +762,15 @@ function PageGap({ at, height }: { at: number; height: number }) {
       style={{ height }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="h-0.5 flex-1 rounded-full bg-accent-500 opacity-0 transition-opacity duration-100 group-hover:opacity-100" />
+      <div className="h-0.5 flex-1 rounded-full bg-accent-500 opacity-0 transition-opacity duration-fast group-hover:opacity-100" />
       <button
         type="button"
         aria-label="Add a blank page here"
-        title="Add a blank page here"
+        {...tip('Add a blank page here')}
         onClick={() => addBlankPage(at)}
-        className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-500 text-white opacity-0 shadow transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
+        className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-accent-500 text-white opacity-0 shadow transition-opacity duration-fast group-hover:opacity-100 focus-visible:opacity-100"
       >
-        <PlusIcon width={13} height={13} />
+        <PlusIcon width={14} height={14} />
       </button>
     </div>
   );

@@ -9,6 +9,7 @@ import { gridPlaces } from '../lib/viewTransition';
 import { getActiveDoc, useActiveDoc, useStore } from '../store';
 import { addBlankPage } from '../pageTools';
 import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
+import { SPEED } from './parts/motion';
 import { PageCard, Thumb } from './PageCard';
 import { beginPageDrag, consumeDragClick, insertionIndexAt } from './pageDrag';
 import { MenuList, cx, useDismiss } from './ui';
@@ -48,12 +49,12 @@ function useReflowAnimation(grid: React.RefObject<HTMLDivElement | null>, pages:
       const old = prev.current.pos.get(id);
       if (old && (old.x !== pos.x || old.y !== pos.y)) {
         card.animate([{ transform: `translate(${old.x - pos.x}px, ${old.y - pos.y}px)` }, { transform: 'none' }], {
-          duration: 380,
+          duration: SPEED.slow,
           easing: EASE,
         });
       } else if (!old) {
         card.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'none' }], {
-          duration: 320,
+          duration: SPEED.mid,
           easing: EASE,
         });
       }
@@ -354,7 +355,7 @@ export function PageGrid() {
               items={[
                 {
                   label: 'Open in reader',
-                  icon: <BookIcon width={15} />,
+                  icon: <BookIcon width={16} height={16} />,
                   shortcut: keyHint('toggleView'),
                   onSelect: () => {
                     const first = getActiveDoc()?.pages.find((p) => store().selected.has(p.id));
@@ -362,21 +363,21 @@ export function PageGrid() {
                   },
                 },
                 'sep',
-                { label: 'Rotate left', icon: <RotateLeftIcon width={15} />, shortcut: keyHint('rotateLeft'), onSelect: () => store().rotate(store().selected, -90) },
-                { label: 'Rotate right', icon: <RotateRightIcon width={15} />, shortcut: keyHint('rotateRight'), onSelect: () => store().rotate(store().selected, 90) },
-                { label: 'Duplicate', icon: <CopyIcon width={15} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
+                { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, shortcut: keyHint('rotateLeft'), onSelect: () => store().rotate(store().selected, -90) },
+                { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, shortcut: keyHint('rotateRight'), onSelect: () => store().rotate(store().selected, 90) },
+                { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
                 'sep',
-                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={15} />, shortcut: keyHint('exportSelected'), onSelect: exportSelected },
-                { label: 'Insert files before…', icon: <PlusIcon width={15} />, onSelect: () => insertAround('before') },
-                { label: 'Insert files after…', icon: <PlusIcon width={15} />, onSelect: () => insertAround('after') },
-                { label: 'Insert pages from open files…', icon: <FilesIcon width={15} />, onSelect: () => store().setDialog('insert') },
-                { label: 'Add blank page after', icon: <FilePlusIcon width={15} />, onSelect: () => addBlankPage() },
+                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={16} height={16} />, shortcut: keyHint('exportSelected'), onSelect: exportSelected },
+                { label: 'Insert files before…', icon: <PlusIcon width={16} height={16} />, onSelect: () => insertAround('before') },
+                { label: 'Insert files after…', icon: <PlusIcon width={16} height={16} />, onSelect: () => insertAround('after') },
+                { label: 'Insert pages from open files…', icon: <FilesIcon width={16} height={16} />, onSelect: () => store().setDialog('insert') },
+                { label: 'Add blank page after', icon: <FilePlusIcon width={16} height={16} />, onSelect: () => addBlankPage() },
                 'sep',
-                { label: 'Crop & straighten…', icon: <CropIcon width={15} />, onSelect: () => store().setDialog('crop') },
-                { label: 'Enhance for print…', icon: <SparklesIcon width={15} />, onSelect: () => store().setDialog('enhance') },
-                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={15} />, onSelect: () => store().setDialog('toImages') },
+                { label: 'Crop & straighten…', icon: <CropIcon width={16} height={16} />, onSelect: () => store().setDialog('crop') },
+                { label: 'Enhance for print…', icon: <SparklesIcon width={16} height={16} />, onSelect: () => store().setDialog('enhance') },
+                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => store().setDialog('toImages') },
                 'sep',
-                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={15} />, shortcut: keyHint('delete'), danger: true, onSelect: () => store().remove(store().selected) },
+                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={16} height={16} />, shortcut: keyHint('delete'), danger: true, onSelect: () => store().remove(store().selected) },
               ]}
             />
           </div>,

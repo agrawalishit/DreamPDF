@@ -18,6 +18,7 @@ import { useStore } from '../store';
 import { PlusIcon, RotateLeftIcon, XIcon } from './icons';
 import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, Kbd, cx } from './ui';
+import { tip } from './parts/tip';
 
 /** Mouse gestures: shown for reference, not changeable. */
 const MOUSE: [string, string[]][] = [
@@ -152,7 +153,7 @@ export function ShortcutsDialog() {
                         ) : (
                           <button
                             type="button"
-                            title="Click to change"
+                            {...tip('Click to change')}
                             onClick={() => start(d.id, 'replace')}
                             className="flex items-center gap-1 rounded-md px-1 py-0.5 hover:bg-hover"
                           >
@@ -171,24 +172,24 @@ export function ShortcutsDialog() {
                         <span className="flex w-[52px] justify-end opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                           {!recording && (
                             <IconButton label="Add another shortcut" className="h-6 w-6 text-ink-muted" onClick={() => start(d.id, 'add')}>
-                              <PlusIcon width={13} height={13} />
+                              <PlusIcon width={14} height={14} />
                             </IconButton>
                           )}
                           {changed && !recording && (
                             <IconButton label="Reset to default" className="h-6 w-6 text-ink-muted" onClick={() => resetBindings(d.id)}>
-                              <RotateLeftIcon width={13} height={13} />
+                              <RotateLeftIcon width={14} height={14} />
                             </IconButton>
                           )}
                           {recording && (
                             <IconButton label="Cancel" className="h-6 w-6 text-ink-muted" onClick={() => setCapture(null)}>
-                              <XIcon width={13} height={13} />
+                              <XIcon width={14} height={14} />
                             </IconButton>
                           )}
                         </span>
                       </span>
                     </div>
                     {myClash && (
-                      <div className="anim-fade mt-1 mb-1 rounded-md border border-amber-500/50 bg-amber-500/10 px-2.5 py-2 text-xs text-ink">
+                      <div className="anim-fade mt-1 mb-1 rounded-md border border-status/50 bg-status/10 px-2.5 py-2 text-xs text-ink">
                         <span className="font-medium">{comboText(myClash.combo)}</span> is already used for{' '}
                         {myClash.others.map((o, i) => (
                           <Fragment key={o.id}>

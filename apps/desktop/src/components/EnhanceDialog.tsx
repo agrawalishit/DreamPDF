@@ -185,17 +185,17 @@ export function EnhanceDialog() {
         <div className="flex min-h-0 min-w-0 flex-col gap-2 max-md:h-[52vh] max-md:shrink-0">
           <div className="flex shrink-0 flex-wrap items-center gap-1">
             <IconButton label="Previous page" disabled={index <= 0} onClick={() => setIndex(index - 1)}>
-              <ChevronLeftIcon width={15} height={15} />
+              <ChevronLeftIcon width={16} height={16} />
             </IconButton>
             <span className="min-w-20 text-center text-xs text-ink-muted tabular-nums">
               Page {index + 1} of {pages.length}
             </span>
             <IconButton label="Next page" disabled={index >= pages.length - 1} onClick={() => setIndex(index + 1)}>
-              <ChevronRightIcon width={15} height={15} />
+              <ChevronRightIcon width={16} height={16} />
             </IconButton>
             <span className="flex-1" />
-            <Button pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2.5)} title="Zoom in to check the detail">
-              <ZoomIcon width={15} height={15} /> {zoom > 1 ? 'Fit' : 'Zoom'}
+            <Button pressed={zoom > 1} onClick={() => setZoom(zoom > 1 ? 1 : 2.5)} tip="Zoom in to check the detail">
+              <ZoomIcon width={16} height={16} /> {zoom > 1 ? 'Fit' : 'Zoom'}
             </Button>
           </div>
           <div className="min-h-0 flex-1">

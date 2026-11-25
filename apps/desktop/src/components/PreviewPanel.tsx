@@ -33,6 +33,7 @@ import {
 import { Thumb } from './PageCard';
 import { SideSlot } from './SideSlot';
 import { IconButton, MiddleTruncate, cx } from './ui';
+import { tip } from './parts/tip';
 
 const FILE_INFO_KEY = 'dreampdf.fileInfoOpen';
 
@@ -49,7 +50,7 @@ function Row({ label, children, middle }: { label: string; children: ReactNode; 
         {middle && typeof children === 'string' ? (
           <MiddleTruncate text={children} tail={22} />
         ) : (
-          <span className="block truncate" title={typeof children === 'string' ? children : undefined}>
+          <span className="block truncate" {...tip(typeof children === 'string' ? children : undefined)}>
             {children}
           </span>
         )}
@@ -62,11 +63,11 @@ function Action({ label, icon, onClick, tone, title }: { label: string; icon: Re
   return (
     <button
       type="button"
-      title={title}
+      {...tip(title)}
       onClick={onClick}
-      className="group flex min-w-0 flex-col items-center gap-1 rounded-lg bg-tile px-1 py-1.5 text-xs leading-tight text-ink-muted transition-[background-color,transform] duration-150 hover:bg-tile-hover hover:text-ink active:scale-[0.96]"
+      className="group flex min-w-0 flex-col items-center gap-1 rounded-lg bg-tile px-1 py-1.5 text-xs leading-tight text-ink-muted transition-[background-color,transform] duration-fast hover:bg-tile-hover hover:text-ink active:scale-[0.96]"
     >
-      <span className={cx('transition-transform duration-200 group-hover:scale-110', tone)}>{icon}</span>
+      <span className={cx('transition-transform duration-mid group-hover:scale-110', tone)}>{icon}</span>
       <span className="max-w-full truncate">{label}</span>
     </button>
   );
@@ -181,7 +182,7 @@ export function PreviewPanel({ width }: { width: number }) {
           ref={imageBox}
           className="mx-2 grid min-h-0 flex-1 place-items-center overflow-hidden rounded-lg bg-sunken"
           onDoubleClick={() => setView('read', i)}
-          title="Double-click to read"
+          {...tip('Double-click to read')}
         >
           {page ? (
             <Thumb
@@ -211,14 +212,14 @@ export function PreviewPanel({ width }: { width: number }) {
         </div>
         <div className="flex shrink-0 items-center gap-1 px-2 pt-1 pb-2">
           <IconButton label="Previous page" className="h-7 w-7" disabled={i <= 0} onClick={() => go(i - 1)}>
-            <ChevronLeftIcon width={15} height={15} />
+            <ChevronLeftIcon width={16} height={16} />
           </IconButton>
           <IconButton label="Next page" className="h-7 w-7" disabled={i >= pages.length - 1} onClick={() => go(i + 1)}>
-            <ChevronRightIcon width={15} height={15} />
+            <ChevronRightIcon width={16} height={16} />
           </IconButton>
           <div className="flex-1" />
           <IconButton label={`Open in reader (${keyLabel('toggleView')})`} className="h-7 w-7" disabled={!page} onClick={() => setView('read', i)}>
-            <BookIcon width={15} height={15} />
+            <BookIcon width={16} height={16} />
           </IconButton>
         </div>
       </Card>
@@ -229,24 +230,24 @@ export function PreviewPanel({ width }: { width: number }) {
             Actions <span className="truncate font-normal text-ink-muted">· {targetText}</span>
           </h3>
           <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5">
-            <Action label="Rotate left" title={`Rotate ${targetText} left (Shift+R)`} tone="text-sky-500" icon={<RotateLeftIcon width={17} height={17} />} onClick={() => rotate(targets(), -90)} />
-            <Action label="Rotate right" title={`Rotate ${targetText} right (${keyLabel('rotateRight')})`} tone="text-sky-500" icon={<RotateRightIcon width={17} height={17} />} onClick={() => rotate(targets(), 90)} />
-            <Action label="Delete" title={`Delete ${targetText} (${keyLabel('delete')})`} tone="text-rose-500" icon={<TrashIcon width={17} height={17} />} onClick={() => remove(targets())} />
+            <Action label="Rotate left" title={`Rotate ${targetText} left (Shift+R)`} tone="text-tool-arrange" icon={<RotateLeftIcon width={20} height={20} />} onClick={() => rotate(targets(), -90)} />
+            <Action label="Rotate right" title={`Rotate ${targetText} right (${keyLabel('rotateRight')})`} tone="text-tool-arrange" icon={<RotateRightIcon width={20} height={20} />} onClick={() => rotate(targets(), 90)} />
+            <Action label="Delete" title={`Delete ${targetText} (${keyLabel('delete')})`} tone="text-tool-delete" icon={<TrashIcon width={20} height={20} />} onClick={() => remove(targets())} />
             <Action
               label="Extract"
               title={`Save ${targetText} as a new PDF (${keyLabel('exportSelected')})`}
-              tone="text-emerald-500"
-              icon={<ExtractIcon width={17} height={17} />}
+              tone="text-tool-new-file"
+              icon={<ExtractIcon width={20} height={20} />}
               onClick={() => {
                 if (!selected.size) select(page.id, 'single');
                 exportSelected();
               }}
             />
-            <Action label="Duplicate" title={`Duplicate ${targetText} (${keyLabel('duplicate')})`} tone="text-violet-500" icon={<CopyIcon width={17} height={17} />} onClick={() => duplicate(targets())} />
-            <Action label="Read" title={`Open this page in the reader (${keyLabel('toggleView')})`} tone="text-accent-500" icon={<BookIcon width={17} height={17} />} onClick={() => setView('read', i)} />
-            <Action label="Crop" title={`Crop or straighten ${targetText}`} tone="text-teal-500" icon={<CropIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('crop')} />
-            <Action label="Enhance" title={`Enhance ${targetText} for printing`} tone="text-fuchsia-500" icon={<SparklesIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('enhance')} />
-            <Action label="As image" title={`Save ${targetText} as a PNG or JPG image`} tone="text-pink-500" icon={<ImageDownIcon width={17} height={17} />} onClick={() => useStore.getState().setDialog('toImages')} />
+            <Action label="Duplicate" title={`Duplicate ${targetText} (${keyLabel('duplicate')})`} tone="text-tool-arrange" icon={<CopyIcon width={20} height={20} />} onClick={() => duplicate(targets())} />
+            <Action label="Read" title={`Open this page in the reader (${keyLabel('toggleView')})`} tone="text-accent-500" icon={<BookIcon width={20} height={20} />} onClick={() => setView('read', i)} />
+            <Action label="Crop" title={`Crop or straighten ${targetText}`} tone="text-tool-look" icon={<CropIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('crop')} />
+            <Action label="Enhance" title={`Enhance ${targetText} for printing`} tone="text-tool-look" icon={<SparklesIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('enhance')} />
+            <Action label="As image" title={`Save ${targetText} as a PNG or JPG image`} tone="text-tool-new-file" icon={<ImageDownIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('toImages')} />
           </div>
         </Card>
       )}
@@ -266,7 +267,7 @@ export function PreviewPanel({ width }: { width: number }) {
           <ChevronDownIcon
             width={14}
             height={14}
-            className={cx('shrink-0 text-ink-muted transition-transform duration-200', fileOpen && 'rotate-180')}
+            className={cx('shrink-0 text-ink-muted transition-transform duration-mid', fileOpen && 'rotate-180')}
           />
         </button>
         {fileOpen && (
