@@ -61,6 +61,14 @@ for (const [, selector, body] of css.matchAll(/((?:(?::root|\[data-theme='\w+'\]
     for (const [, key, value] of body.matchAll(/--([\w-]+):\s*([^;]+);/g)) themes[name][key] = value.trim();
   }
 }
+// Tool and status colours: one set for the light themes (`:root`), one for the dark ones (`.dark`).
+const TOOLS = ['tool-arrange', 'tool-delete', 'tool-look', 'tool-new-file', 'tool-stamp', 'tool-secure', 'status'];
+const toolColours = {};
+for (const [, selector, body] of css.matchAll(/(?:^|\n)(:root|\.dark) \{([^}]*)\}/g))
+  for (const [, key, value] of body.matchAll(/--(tool-[\w-]+|status):\s*([^;]+);/g)) (toolColours[selector] ??= {})[key] = value.trim();
+for (const t of TOOLS)
+  for (const s of [':root', '.dark']) if (!toolColours[s]?.[t]) errors.push(`--${t} has no value in ${s} (index.css)`);
+
 const themeTs = readFileSync(join(src, 'lib/theme.ts'), 'utf8');
 const dark = Object.fromEntries([...themeTs.matchAll(/^\s{2}(\w+): \{ label: '[^']+', dark: (true|false)/gm)].map((m) => [m[1], m[2] === 'true']));
 const names = Object.keys(dark);
@@ -87,6 +95,10 @@ for (const name of names) {
   if (dark[name]) need('selected tab', text, mix(c('accent-400'), c('canvas'), 0.18), 4.5);
   need('accent text on a selected row', text, mix(c(dark[name] ? 'accent-400' : 'accent-500'), c('panel'), 0.14), 4.5);
   need('focus ring on panel', c('accent-500'), c('panel'), 3);
+  // Tool colours are used for icons (3:1 is enough) and for words (4.5:1), so they meet the stricter one.
+  const set = toolColours[dark[name] ? '.dark' : ':root'] ?? {};
+  for (const t of TOOLS)
+    if (set[t]) for (const ground of ['canvas', 'panel', 'sunken', 'elevated', 'tile']) need(`${t} on ${ground}`, linear(set[t]), c(ground), 4.5);
 }
 
 // ---- source files -------------------------------------------------------------
@@ -101,7 +113,18 @@ const files = [];
 })(src);
 const lineOf = (text, i) => text.slice(0, i).split('\n').length;
 
-// Theme colour shades that don't exist are silently ignored by Tailwind.
+// Theme colour shades, speeds and sizes that don't exist are silently ignored by Tailwind.
+const named = {
+  'tool colour': [/\b(?:text|bg|border|ring|fill|stroke|outline)-(tool-[a-z-]+)/g, /--color-([\w-]+):/g],
+  speed: [/\bduration-([a-z]+)\b/g, /--transition-duration-([\w-]+):/g],
+  'icon size': [/\bsize-(icon-[a-z]+)/g, /--size-([\w-]+):/g],
+};
+for (const [what, [use, define]] of Object.entries(named)) {
+  const known = new Set([...css.matchAll(define)].map((m) => m[1]));
+  for (const { path, text } of files)
+    if (path.endsWith('.tsx'))
+      for (const m of text.matchAll(use)) if (!known.has(m[1])) errors.push(`${path}:${lineOf(text, m.index)} uses the ${what} "${m[1]}", which isn't defined`);
+}
 const accents = new Set([...css.matchAll(/--color-accent-(\d+)/g)].map((m) => m[1]));
 const vars = new Set([...css.matchAll(/--([\w-]+)\s*:/g)].map((m) => m[1]));
 for (const { path, text } of files) {
@@ -127,7 +150,7 @@ const RULES = {
   'speed off the list (90, 160, 260 ms)': (f) =>
     isPhone(f.path) || f.path.endsWith('.ts') && !/viewTransition/.test(f.path)
       ? []
-      : [...f.text.matchAll(f.path.endsWith('.css') ? /animation:[^;]*?\b(\d+)ms/g : /\bduration(?:-|: ?)(\d{2,4})\b/g)].filter((m) => !SPEEDS.has(Number(m[1]))),
+      : [...(f.path.endsWith('.css') ? f.text.replace(/\.phone[^{}]*\{[^}]*\}/g, (s) => s.replace(/\d/g, '')) : f.text).matchAll(f.path.endsWith('.css') ? /animation(?:-duration)?:[^;]*?\b(\d{2,})ms/g : /\bduration(?:-|: ?)(\d{2,4})\b/g)].filter((m) => !SPEEDS.has(Number(m[1]))),
   'icon size off the list (14, 16, 20)': (f) =>
     f.path.endsWith('.tsx') && !isPhone(f.path) ? [...f.text.matchAll(/<\w+Icon\b[^>]*?\bwidth=\{(\d+)\}/g)].filter((m) => !ICONS.has(Number(m[1]))) : [],
   'button with only an icon and no name': (f) =>

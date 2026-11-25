@@ -5,7 +5,8 @@ import { pickAndInsert } from '../actions';
 import { useActiveDoc, useStore } from '../store';
 import { CheckIcon, FileIcon, FolderIcon, MergeIcon } from './icons';
 import { Thumb } from './PageCard';
-import { Button, Dialog, Segmented, cx } from './ui';
+import { DialogButtons } from './parts/DialogButtons';
+import { Dialog, Segmented, cx } from './ui';
 
 type Where = 'start' | 'after' | 'end';
 
@@ -60,24 +61,18 @@ export function InsertDialog() {
       width="max-w-6xl"
       onClose={close}
       footer={
-        <>
-          <Button
-            variant="outline"
-            className="mr-auto"
-            onClick={async () => {
+        <DialogButtons
+          start={{
+            label: IS_PHONE ? 'From phone…' : 'From computer…',
+            icon: <FolderIcon className="size-icon-md" />,
+            onClick: async () => {
               close();
               await pickAndInsert(at);
-            }}
-          >
-            <FolderIcon width={16} height={16} /> {IS_PHONE ? 'From phone…' : 'From computer…'}
-          </Button>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={picked.size === 0} onClick={insert}>
-            Insert {picked.size || ''} page{picked.size === 1 ? '' : 's'}
-          </Button>
-        </>
+            },
+          }}
+          onCancel={close}
+          main={{ label: `Insert ${picked.size || ''} page${picked.size === 1 ? '' : 's'}`, disabled: picked.size === 0, onClick: insert }}
+        />
       }
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">

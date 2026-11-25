@@ -12,6 +12,7 @@ import { isTauri } from '../lib/fileAccess';
 import { autoCheckOn, checkForUpdate, installUpdate, setAutoCheck } from '../lib/updates';
 import { useStore } from '../store';
 import { KeyboardIcon, MonitorIcon } from './icons';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, MarginPicker, cx } from './ui';
 
 const FITS: { value: ImageFit; title: string; body: string }[] = [
@@ -283,17 +284,11 @@ export function SettingsDialog() {
       title="Settings"
       onClose={close}
       footer={
-        <>
-          {/* A phone has no keyboard shortcuts. */}
-          {!IS_PHONE && (
-            <Button className="mr-auto" onClick={() => setDialog('shortcuts')}>
-              <KeyboardIcon width={16} height={16} /> Keyboard shortcuts
-            </Button>
-          )}
-          <Button variant="primary" onClick={close}>
-            Done
-          </Button>
-        </>
+        // A phone has no keyboard shortcuts.
+        <DialogButtons
+          start={IS_PHONE ? undefined : { label: 'Keyboard shortcuts', icon: <KeyboardIcon className="size-icon-md" />, onClick: () => setDialog('shortcuts') }}
+          main={{ label: 'Done', onClick: close }}
+        />
       }
     >
       <div className="divide-y divide-line">

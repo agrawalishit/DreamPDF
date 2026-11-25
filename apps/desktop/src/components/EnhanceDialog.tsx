@@ -1,3 +1,4 @@
+import { DialogButtons } from './parts/DialogButtons';
 import { undoHint } from './ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_ENHANCE, canvasOf, ctx2d, enhanceCanvas, release, renderPage, toUrl, type ColorMode, type EnhanceOptions } from '../lib/imaging';
@@ -136,24 +137,19 @@ export function EnhanceDialog() {
       width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
-        <>
-          <p className="mr-auto max-w-sm self-center text-xs leading-snug text-ink-faint">
-            Enhanced pages become images at {dpi} DPI (bigger file; text can’t be selected). {undoHint()}
-          </p>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={targets.length === 0}
-            onClick={async () => {
+        <DialogButtons
+          note={`Enhanced pages become images at ${dpi} DPI (bigger file; text can’t be selected). ${undoHint()}`}
+          onCancel={close}
+          main={{
+            label: `Enhance ${targets.length > 1 ? `${targets.length} pages` : 'page'}`,
+            icon: <SparklesIcon className="size-icon-md" />,
+            disabled: targets.length === 0,
+            onClick: async () => {
               close();
               await applyEnhance(targets, opts, Number(dpi));
-            }}
-          >
-            <SparklesIcon width={15} height={15} /> Enhance {targets.length > 1 ? `${targets.length} pages` : 'page'}
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="grid h-[calc(94vh-140px)] min-h-[440px] grid-cols-[minmax(240px,290px)_minmax(0,1fr)] gap-4 max-md:flex max-md:h-auto max-md:min-h-0 max-md:flex-col-reverse">

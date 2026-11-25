@@ -12,6 +12,7 @@ import { savePagesAsImages, toolPages } from '../pageTools';
 import { useActiveDoc, useStore } from '../store';
 import { ImageDownIcon, ImageIcon, PlusIcon, XIcon } from './icons';
 import { Thumb } from './PageCard';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, MarginPicker, Segmented, cx, inputClass, labelClass } from './ui';
 
 type Scope = 'current' | 'selected' | 'all' | 'custom';
@@ -80,14 +81,13 @@ export function PdfToImagesDialog() {
       width="max-w-5xl"
       onClose={close}
       footer={
-        <>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={n === 0}
-            onClick={async () => {
+        <DialogButtons
+          onCancel={close}
+          main={{
+            label: n === 1 ? 'Save image…' : `Save ${n || ''} images…`,
+            icon: <ImageDownIcon className="size-icon-md" />,
+            disabled: n === 0,
+            onClick: async () => {
               const ok = await savePagesAsImages(doc, {
                 indices,
                 format,
@@ -96,11 +96,9 @@ export function PdfToImagesDialog() {
                 baseName: base.trim().replace(/[\\/:*?"<>|]/g, '') || 'page',
               });
               if (ok) close();
-            }}
-          >
-            <ImageDownIcon width={15} height={15} /> {n === 1 ? 'Save image…' : `Save ${n || ''} images…`}
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="grid grid-cols-[1fr_150px] gap-5">
@@ -259,25 +257,20 @@ export function ImagesToPdfDialog() {
       width="max-w-6xl"
       onClose={close}
       footer={
-        <>
-          <Button variant="outline" className="mr-auto" onClick={add}>
-            <PlusIcon width={15} height={15} /> Add images…
-          </Button>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={images.length === 0}
-            onClick={async () => {
+        <DialogButtons
+          start={{ label: 'Add images…', icon: <PlusIcon className="size-icon-md" />, onClick: add }}
+          onCancel={close}
+          main={{
+            label: `Create PDF (${images.length} page${images.length === 1 ? '' : 's'})`,
+            icon: <ImageIcon className="size-icon-md" />,
+            disabled: images.length === 0,
+            onClick: async () => {
               const s = useStore.getState();
               if (fit !== s.imageFit || margin !== s.imageMargin) await applyImageFit(fit, margin);
               if (await imagesToPdf(images)) close();
-            }}
-          >
-            <ImageIcon width={15} height={15} /> Create PDF ({images.length} page{images.length === 1 ? '' : 's'})
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="mb-3 flex flex-wrap items-center gap-3">
