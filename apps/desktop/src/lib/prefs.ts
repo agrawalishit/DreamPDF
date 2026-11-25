@@ -21,7 +21,8 @@ export interface Prefs {
   keepRunning: boolean;
   // Appearance
   theme: ThemeSetting;
-  toolNames: boolean;
+  /** Names beside the icons in the bars: when there's room, always, or never. */
+  toolNames: 'auto' | 'always' | 'never';
   // Reading
   startZoom: 'page' | 'width' | 'actual';
   resume: boolean;
@@ -104,15 +105,14 @@ export function isNewInstall(storage: Storage): boolean {
 /** Built from what's known about this device, so tests can build their own. */
 export function defsFor(newInstall: boolean): { [K in PrefId]: Def<Prefs[K]> } {
   return {
-    // The layout work turns this default to 'read' once the reader is ready to be the first view.
-    openIn: oneOf('dreampdf.openIn', ['read', 'pages'], 'pages'),
+    openIn: oneOf('dreampdf.openIn', ['read', 'pages'], 'read'),
     startWith: oneOf('dreampdf.startWith', ['home', 'last'], 'home'),
     // People who already use side tabs keep them.
     fileTabs: oneOf('dreampdf.fileTabs', ['top', 'side'], newInstall ? 'top' : 'side'),
     keepRunning: onOff('dreampdf.keepRunning', true),
 
     theme: oneOf('dreampdf.theme', THEME_SETTINGS, 'system'),
-    toolNames: onOff('dreampdf.toolNames', true),
+    toolNames: oneOf('dreampdf.toolNames', ['auto', 'always', 'never'], 'auto'),
 
     startZoom: oneOf('dreampdf.startZoom', ['page', 'width', 'actual'], 'page'),
     resume: onOff('dreampdf.resume', true),
@@ -255,7 +255,10 @@ export const PREF_INFO: AnyInfo[] = [
   },
 
   { id: 'theme', topic: 'Appearance', label: 'Theme', control: 'themes', on: 'both', words: 'dark light colour' },
-  { id: 'toolNames', topic: 'Appearance', label: 'Names on tools', help: 'Shown when there is room.', control: 'switch', on: 'pc', planned: true, words: 'labels text' },
+  {
+    id: 'toolNames', topic: 'Appearance', label: 'Names on tools', control: 'picker', on: 'pc', words: 'labels text icons',
+    choices: [{ value: 'auto', label: 'When there is room' }, { value: 'always', label: 'Always' }, { value: 'never', label: 'Never' }],
+  },
 
   {
     id: 'startZoom', topic: 'Reading', label: 'Starting zoom', help: 'For files you open for the first time. Each file then keeps its own.', control: 'picker', on: 'pc',

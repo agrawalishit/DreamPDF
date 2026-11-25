@@ -271,3 +271,22 @@ export const ALL_TOOLS: Tool[] = Object.values(TOOLS);
 
 /** The tools of a group, in order ("Tools" menu, Home). */
 export const toolsIn = (group: ToolGroup): Tool[] => ALL_TOOLS.filter((t) => t.group === group);
+
+/** The Tools menu: what works on whole files, by meaning. Two columns, read down and then across. */
+export const TOOL_SECTIONS: { title: string; tools: Tool[] }[] = [
+  { title: 'Combine and split', tools: [TOOLS.merge, TOOLS.split, TOOLS.extract] },
+  { title: 'On every page', tools: [TOOLS.pageNumbers, TOOLS.watermark] },
+  { title: 'Shrink and convert', tools: [TOOLS.compress, TOOLS.imagesToPdf, TOOLS.pdfToImages] },
+  { title: 'Password', tools: [TOOLS.lock, TOOLS.unlock] },
+];
+
+/** A tool's colour, as a class for its icon. */
+export const TONE: Record<ToolGroup, string> = {
+  arrange: 'text-tool-arrange',
+  delete: 'text-tool-delete',
+  look: 'text-tool-look',
+  newFile: 'text-tool-new-file',
+  stamp: 'text-tool-stamp',
+  secure: 'text-tool-secure',
+  view: 'text-ink-muted',
+};
