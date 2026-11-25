@@ -1,6 +1,6 @@
 import type { ImageRecoder, Source } from '@dreampdf/engine';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { getPage } from './thumbnails';
+import { PAGE_ANNOTATIONS, getPage } from './thumbnails';
 
 /**
  * Pixel work for the page tools (compress, crop, straighten, enhance, PDF → image).
@@ -45,7 +45,7 @@ export async function renderPage(source: Source, pageIndex: number, scale: numbe
   const ctx = ctx2d(canvas);
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  await page.render({ canvas, viewport: vp }).promise;
+  await page.render({ canvas, viewport: vp, annotationMode: PAGE_ANNOTATIONS }).promise;
   return { canvas, scale: s };
 }
 

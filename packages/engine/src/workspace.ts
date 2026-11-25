@@ -18,6 +18,7 @@ export function pagesOfSource(source: Source): PageRef[] {
     sourceId: source.id,
     pageIndex,
     rotation: 0 as Rotation,
+    ...(source.markup?.marks[pageIndex] && { annotations: source.markup.marks[pageIndex] }),
   }));
 }
 

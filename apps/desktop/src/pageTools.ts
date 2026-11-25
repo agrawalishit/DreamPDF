@@ -133,7 +133,7 @@ export async function applyCrop(pages: PageRef[], rect: CropRect): Promise<boole
     const derived: { source: Source; from: string }[] = [];
     for (const [id, items] of bySource) {
       const src = sourceOf(items[0]!.page);
-      const bytes = await cropPdfPages(src.bytes, items.map((i) => ({ pageIndex: i.page.pageIndex, box: i.box })), src.name);
+      const bytes = await cropPdfPages(src.bytes, items.map((i) => ({ pageIndex: i.page.pageIndex, box: i.box })), src.name, !!src.markup);
       const source: Source = { id: newId('src'), kind: 'pdf', name: src.name, bytes, pageCount: items.length };
       derived.push({ source, from: id });
       // Same user space, so marks and rotation carry over unchanged.

@@ -40,6 +40,7 @@ import {
   type WatermarkOptions,
 } from './types';
 import { ExportError, PasswordError } from './errors';
+import { addMarkup, readMarkup, stripMarkup, type PageMarkup } from './markup';
 import { shapePath } from './shapes';
 import { boxFrame, embedTextFont, fontText, layoutTextBox, layoutWatermark, type FontId } from './textbox';
 
@@ -56,9 +57,10 @@ export async function loadPdf(bytes: Uint8Array, name = 'file'): Promise<PDFDocu
   }
 }
 
-/** Page count of a PDF (used when loading a source). */
-export async function countPdfPages(bytes: Uint8Array, name?: string): Promise<number> {
-  return (await loadPdf(bytes, name)).getPageCount();
+/** What a source needs to know about a PDF when it's loaded. */
+export async function inspectPdf(bytes: Uint8Array, name?: string): Promise<{ pageCount: number; markup: PageMarkup }> {
+  const doc = await loadPdf(bytes, name);
+  return { pageCount: doc.getPageCount(), markup: readMarkup(doc) };
 }
 
 /** Build a new PDF from an ordered list of page refs. Sources are never modified. */
@@ -104,7 +106,10 @@ export async function exportPdf(
       }
     }
     const copies = await out.copyPages(doc, sorted);
-    sorted.forEach((idx, k) => pool.set(`${sourceId}:${idx}`, [copies[k] as PDFPage]));
+    sorted.forEach((idx, k) => {
+      if (s.markup) stripMarkup(copies[k] as PDFPage, doc.getPage(idx));
+      pool.set(`${sourceId}:${idx}`, [copies[k] as PDFPage]);
+    });
   }
 
   const textFonts = new Map<FontId, Promise<PDFFont>>();
@@ -129,8 +134,10 @@ export async function exportPdf(
       if (unused.length > 0) {
         page = unused.pop()!;
       } else {
-        const [copy] = await out.copyPages(await getPdf(s), [ref.pageIndex]);
+        const from = await getPdf(s);
+        const [copy] = await out.copyPages(from, [ref.pageIndex]);
         page = copy as PDFPage;
+        if (s.markup) stripMarkup(page, from.getPage(ref.pageIndex));
       }
       out.addPage(page);
     } else {
@@ -143,6 +150,7 @@ export async function exportPdf(
       if (a.kind === 'text') await drawTextBox(page, a, textFont);
       else if (a.kind === 'image') await drawImageMark(page, a, markImage);
       else if (a.kind === 'shape') drawShape(page, a);
+      else if (a.kind === 'markup') addMarkup(page, a);
       else drawAnnotation(page, a);
     }
     const hidden = options.hiddenText?.(ref.sourceId, ref.pageIndex);

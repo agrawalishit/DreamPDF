@@ -13,6 +13,7 @@ import {
 } from '@cantoo/pdf-lib';
 import { ExportError } from './errors';
 import { imagePlacement, loadPdf } from './export';
+import { stripMarkup } from './markup';
 import type { ImageFit } from './types';
 
 /** A rectangle in a page's PDF user space: [x1, y1, x2, y2] (points, y up). */
@@ -27,6 +28,8 @@ export async function cropPdfPages(
   bytes: Uint8Array,
   items: readonly { pageIndex: number; box: Box }[],
   name = 'file',
+  /** The source's text markup is kept as marks: leave its annotations out. */
+  withoutMarkup = false,
 ): Promise<Uint8Array> {
   if (items.length === 0) throw new ExportError('No pages to crop.');
   const src = await loadPdf(bytes, name);
@@ -36,6 +39,7 @@ export async function cropPdfPages(
     items.map((i) => i.pageIndex),
   );
   copies.forEach((page, k) => {
+    if (withoutMarkup) stripMarkup(page, src.getPage(items[k]!.pageIndex));
     const [x1, y1, x2, y2] = items[k]!.box;
     const x = Math.min(x1, x2);
     const y = Math.min(y1, y2);

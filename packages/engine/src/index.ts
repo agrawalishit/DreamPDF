@@ -3,6 +3,7 @@ export * from './errors';
 export * from './ranges';
 export * from './workspace';
 export * from './export';
+export * from './markup';
 export * from './security';
 export * from './derive';
 export * from './compress';

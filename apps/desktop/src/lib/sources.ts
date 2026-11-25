@@ -1,4 +1,4 @@
-import { PasswordError, countPdfPages, decryptPdf, imageToPdf, readPermissions, newId, type ImageFit, type LockOptions, type Source } from '@dreampdf/engine';
+import { PasswordError, inspectPdf, decryptPdf, imageToPdf, readPermissions, newId, type ImageFit, type LockOptions, type Source } from '@dreampdf/engine';
 import type { PickedFile } from './fileAccess';
 
 const startsWith = (b: Uint8Array, sig: number[]) => sig.every((v, i) => b[i] === v);
@@ -25,13 +25,13 @@ export async function loadSource(file: PickedFile, imageFit: ImageFit, imageMarg
   const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
   if (head.includes('%PDF')) {
     try {
-      return { source: { id, kind: 'pdf', name, bytes, pageCount: await countPdfPages(bytes, name) }, path: file.path };
+      return { source: { id, kind: 'pdf', name, bytes, ...(await inspectPdf(bytes, name)) }, path: file.path };
     } catch (e) {
       if (!(e instanceof PasswordError)) throw e;
       // Files that only restrict printing/copying open without a password (as in any viewer).
       // Ones that really need one throw PasswordError again, and the caller asks for it.
       const plain = await decryptPdf(bytes, '', name);
-      return { source: { id, kind: 'pdf', name, bytes: plain, pageCount: await countPdfPages(plain, name) }, path: file.path };
+      return { source: { id, kind: 'pdf', name, bytes: plain, ...(await inspectPdf(plain, name)) }, path: file.path };
     }
   }
 
@@ -65,7 +65,7 @@ export async function reencodeAsPng(bytes: Uint8Array): Promise<Uint8Array> {
 export async function loadLocked(file: PickedFile, password: string): Promise<Loaded> {
   const plain = await decryptPdf(file.bytes, password, file.name);
   return {
-    source: { id: newId('src'), kind: 'pdf', name: file.name, bytes: plain, pageCount: await countPdfPages(plain, file.name) },
+    source: { id: newId('src'), kind: 'pdf', name: file.name, bytes: plain, ...(await inspectPdf(plain, file.name)) },
     path: file.path,
     // Keep its print/copy/edit restrictions too when it's saved again.
     protection: { password, ...(await readPermissions(file.bytes)) },

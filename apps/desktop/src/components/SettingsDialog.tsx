@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { IS_PHONE } from '../lib/phone';
 import { useHaptics } from '../lib/haptics';
 import { useTrim } from '../lib/trim';
+import { selectionBarOn, setSelectionBar } from '../lib/textMarkup';
 import { getVersion } from '@tauri-apps/api/app';
 import type { ImageFit } from '@dreampdf/engine';
 import { THEMES, getThemeSetting, setThemeSetting, type ThemeName, type ThemeSetting } from '../lib/theme';
@@ -138,6 +139,32 @@ function HapticsSection() {
         </span>
         <span className={cx('relative h-7 w-12 shrink-0 rounded-full transition-colors', on ? 'bg-accent-600' : 'bg-tile')}>
           <span className={cx('absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-[left]', on ? 'left-6' : 'left-1')} />
+        </span>
+      </button>
+    </Section>
+  );
+}
+
+/** PC only: the bar over selected text (some people find such bars in the way). */
+function SelectionBarSection() {
+  const [on, setOn] = useState(selectionBarOn);
+  return (
+    <Section title="Reading">
+      <button
+        role="switch"
+        aria-checked={on}
+        className="flex w-full items-center gap-3 rounded-lg border border-line p-3 text-left hover:bg-hover"
+        onClick={() => {
+          setSelectionBar(!on);
+          setOn(!on);
+        }}
+      >
+        <span className="flex-1">
+          <span className="block text-[13px] font-medium text-ink">Highlight bar</span>
+          <span className="block text-xs text-ink-muted">Shows colours, underline and strike out over text you select. Without it, use the highlighter or its shortcuts.</span>
+        </span>
+        <span className={cx('relative h-6 w-11 shrink-0 rounded-full transition-colors', on ? 'bg-accent-600' : 'bg-tile')}>
+          <span className={cx('absolute top-1 h-4 w-4 rounded-full bg-white shadow transition-[left]', on ? 'left-6' : 'left-1')} />
         </span>
       </button>
     </Section>
@@ -313,6 +340,7 @@ export function SettingsDialog() {
             <MarginPicker value={imageMargin} disabled={imageFit !== 'a4'} onChange={(m) => applyImageFit(imageFit, m)} />
           </div>
         </Section>
+        {!IS_PHONE && <SelectionBarSection />}
         {IS_PHONE && <TrimSection />}
         {IS_PHONE && <HapticsSection />}
         {/* Windows-only settings. */}

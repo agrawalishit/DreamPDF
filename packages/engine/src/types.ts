@@ -2,6 +2,8 @@ export type Rotation = 0 | 90 | 180 | 270;
 
 export type SourceKind = 'pdf' | 'image';
 
+import type { PageMarkup } from './markup';
+
 /** A loaded input file. Bytes are never mutated. */
 export interface Source {
   id: string;
@@ -12,9 +14,13 @@ export interface Source {
   pageCount: number;
   /** Only for images. */
   mime?: 'image/jpeg' | 'image/png';
+  /** Text markup the file came with: its marks by page, which replace the file's own annotations. */
+  markup?: PageMarkup;
 }
 
-export type AnnotationKind = 'pen' | 'highlighter' | 'line' | 'text' | 'image' | 'shape';
+export type AnnotationKind = 'pen' | 'highlighter' | 'line' | 'text' | 'image' | 'shape' | 'markup';
+
+export type MarkupType = 'highlight' | 'underline' | 'strike';
 
 export type TextFont = 'inter' | 'condensed' | 'serif' | 'hand' | 'mono';
 export type TextAlign = 'left' | 'center' | 'right';
@@ -118,6 +124,8 @@ export interface Annotation {
   outline?: MarkOutline;
   /** Only on `kind: 'shape'`. */
   shape?: ShapeContent;
+  /** Only on `kind: 'markup'`: marked text (see markup.ts for `points`). */
+  markup?: { type: MarkupType; /** 0-1. */ opacity?: number; note?: string; author?: string };
 }
 
 /** One page in the workspace/output order. Pure data, cheap to snapshot for undo. */

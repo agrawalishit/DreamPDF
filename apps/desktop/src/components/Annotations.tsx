@@ -6,6 +6,8 @@ import {
   type BoxFrame,
   layoutTextBox,
   layoutWatermark,
+  markupLine,
+  quadsOf,
   pageNumberPosition,
   shapePath,
   pageNumberText,
@@ -167,11 +169,34 @@ function ShapeMark({ a }: { a: Annotation }) {
   );
 }
 
+/** Marked text: the export gives it the same look. */
+function MarkupMark({ a }: { a: Annotation }) {
+  const { type, opacity } = a.markup!;
+  const quads = quadsOf(a.points);
+  if (type === 'highlight')
+    return (
+      <g style={{ mixBlendMode: 'multiply' }} fillOpacity={opacity ?? HIGHLIGHTER_OPACITY}>
+        {quads.map(({ tl, tr, bl, br }, i) => (
+          <polygon key={i} points={[tl, tr, br, bl].join(' ')} fill={a.color} />
+        ))}
+      </g>
+    );
+  return (
+    <g strokeOpacity={opacity ?? 1}>
+      {quads.map((q, i) => {
+        const { from, to, width } = markupLine(q, type);
+        return <line key={i} x1={from[0]} y1={from[1]} x2={to[0]} y2={to[1]} stroke={a.color} strokeWidth={width} />;
+      })}
+    </g>
+  );
+}
+
 /** Any mark, in PDF space. */
 export function Mark({ a, hideText }: { a: Annotation; hideText?: boolean }) {
   if (a.kind === 'text') return <TextMark a={a} hideText={hideText} />;
   if (a.kind === 'image') return <ImageMark a={a} />;
   if (a.kind === 'shape') return <ShapeMark a={a} />;
+  if (a.kind === 'markup') return <MarkupMark a={a} />;
   return <MarkPath a={a} />;
 }
 

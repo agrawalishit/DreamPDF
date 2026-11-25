@@ -51,11 +51,18 @@ export function invalidateSource(id: string) {
   metas.delete(id);
 }
 
+/** How pages of open files are drawn: their annotations, except ones that became marks. */
+export const PAGE_ANNOTATIONS = pdfjs.AnnotationMode.ENABLE_STORAGE;
+
 export function getDoc(source: Source) {
   let p = docs.get(source.id);
   if (!p) {
     // pdf.js transfers the buffer to its worker, so give it a copy.
-    p = pdfjs.getDocument({ data: source.bytes.slice() }).promise;
+    p = pdfjs.getDocument({ data: source.bytes.slice() }).promise.then((doc) => {
+      // Text markup that became marks: pages are drawn without it (see `PAGE_ANNOTATIONS`).
+      for (const id of source.markup?.ids ?? []) doc.annotationStorage.setValue(id, { noView: true, noPrint: true });
+      return doc;
+    });
     docs.set(source.id, p);
   }
   return p;
@@ -139,7 +146,7 @@ async function renderPdfPage(source: Source, pageIndex: number, width: number): 
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvas, viewport }).promise;
+  await page.render({ canvas, viewport, annotationMode: PAGE_ANNOTATIONS }).promise;
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.85));
   canvas.width = canvas.height = 0; // free GPU memory promptly
   tidyPage(source, pageIndex);

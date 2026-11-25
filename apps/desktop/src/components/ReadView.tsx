@@ -4,12 +4,12 @@ import * as pdfjs from 'pdfjs-dist';
 import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
 import { wheelZoomFactor } from '../lib/wheelZoom';
 import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
-import { newId, type Annotation, type HiddenLine, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
+import { newId, quadsOf, type Annotation, type HiddenLine, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
 import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
 import { isBoxMark } from '../lib/snap';
 import { useOcrLines } from '../lib/ocr';
-import { getPage, getPageInfo, holdPage, peekThumbnail } from '../lib/thumbnails';
+import { PAGE_ANNOTATIONS, getPage, getPageInfo, holdPage, peekThumbnail } from '../lib/thumbnails';
 import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
 import { Mark, MarkPath, NumberOverlay, PageSvg, WatermarkOverlay, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
@@ -38,6 +38,29 @@ function capture(el: Element, pointerId: number) {
   } catch {
     /* ignore */
   }
+}
+
+/** Is Alt held? (Only watched while `watch`.) */
+function useAltKey(watch: boolean) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!watch) return setHeld(false);
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== 'Alt') return;
+      e.preventDefault(); // Windows would put the focus on the window's menu
+      setHeld(e.type === 'keydown');
+    };
+    const off = () => setHeld(false);
+    window.addEventListener('keydown', on);
+    window.addEventListener('keyup', on);
+    window.addEventListener('blur', off);
+    return () => {
+      window.removeEventListener('keydown', on);
+      window.removeEventListener('keyup', on);
+      window.removeEventListener('blur', off);
+    };
+  }, [watch]);
+  return held;
 }
 
 const infoKey = (p: PageRef) => `${p.sourceId}:${p.pageIndex}`;
@@ -805,6 +828,8 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
   const boxRef = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
   const lifted = useStore((s) => s.markDrag === page.id);
+  // The highlighter follows the words, unless Alt is held.
+  const freehand = useAltKey(tool === 'highlighter');
 
   // Only pages near the viewport keep a rendered canvas.
   useEffect(() => {
@@ -844,7 +869,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
         canvas.width = Math.ceil(pv.width);
         canvas.height = Math.ceil(pv.height);
         canvas.className = 'absolute inset-0 h-full w-full';
-        task = pdfPage.render({ canvas, viewport: pv });
+        task = pdfPage.render({ canvas, viewport: pv, annotationMode: PAGE_ANNOTATIONS });
         await task.promise;
         if (!cancelled) host.replaceChildren(canvas);
       } catch {
@@ -875,7 +900,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
       <Placeholder page={page} info={info} zoom={zoom} />
       <div ref={canvasHost} className="absolute inset-0" />
       {visible && <SearchHits pageId={page.id} info={info} rotation={rotation} zoom={zoom} />}
-      <PageText source={source} pageIndex={page.pageIndex} rotation={rotation} zoom={zoom} visible={visible} selectable={tool === 'pointer'} />
+      <PageText source={source} pageIndex={page.pageIndex} rotation={rotation} zoom={zoom} visible={visible} selectable={tool === 'pointer' || (tool === 'highlighter' && !freehand)} marking={tool === 'highlighter'} />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
       {watermark && <WatermarkOverlay opts={watermark} width={vp.width} height={vp.height} />}
@@ -954,6 +979,7 @@ function PageText({
   zoom,
   visible,
   selectable,
+  marking,
 }: {
   source: Source | undefined;
   pageIndex: number;
@@ -961,6 +987,8 @@ function PageText({
   zoom: number;
   visible: boolean;
   selectable: boolean;
+  /** The highlighter marks what is selected, so the words come before the drawing layer. */
+  marking: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const read = useOcrLines(source?.id, pageIndex);
@@ -989,7 +1017,8 @@ function PageText({
         });
         await layer.render();
         // A scan: lay what was read over the words, the way pdf.js lays real text.
-        if (read) appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation }));
+        // (The layer is laid out unturned, and turned as a whole by index.css.)
+        if (read) appendReadLines(next, read, pdfPage.getViewport({ scale: zoom, rotation: 0 }));
         if (!cancelled) el.replaceChildren(next);
       } catch {
         /* cancelled or failed; the page still reads fine */
@@ -1021,7 +1050,17 @@ function PageText({
     setTimeout(trimSelection);
     window.addEventListener('mouseup', trimSelection, { once: true });
   };
-  return <div ref={host} onPointerDown={startSelecting} onMouseDown={trimWord} className={cx('absolute inset-0 overflow-hidden', selectable && !IS_PHONE ? 'page-text' : 'pointer-events-none')} />;
+  const highlight = useStore((s) => s.highlightColor);
+  const on = selectable && !IS_PHONE;
+  return (
+    <div
+      ref={host}
+      onPointerDown={startSelecting}
+      onMouseDown={trimWord}
+      className={cx('absolute inset-0 overflow-hidden', on && 'page-text', (!on || marking) && 'pointer-events-none', on && marking && 'marking z-10')}
+      style={on && marking ? ({ '--mark': highlight } as React.CSSProperties) : undefined}
+    />
+  );
 }
 
 /**
@@ -1279,7 +1318,8 @@ function DrawLayer({
   };
 
   // What each tool can reach. Hit areas are wide so thin strokes are easy to catch.
-  const reachable = tool === 'eraser' || tool === 'pointer' ? saved : tool === 'text' ? saved.filter((a) => a.kind === 'text') : [];
+  // (Marked text is clicked through `TextMarkup`, so it never gets in the way of selecting text.)
+  const reachable = tool === 'eraser' ? saved : tool === 'pointer' ? saved.filter((a) => a.kind !== 'markup') : tool === 'text' ? saved.filter((a) => a.kind === 'text') : [];
   const hitProps = (a: Annotation) =>
     tool === 'eraser'
       ? // The page itself erases what's under the pointer as it moves (touch keeps the pointer
@@ -1331,6 +1371,11 @@ function DrawLayer({
           <Mark key={a.id} a={a} hideText={sel?.editing && a.id === sel.id} />
         ))}
         {reachable.map((a) => {
+          if (a.kind === 'markup') {
+            return quadsOf(a.points).map(({ tl, tr, bl, br }, i) => (
+              <polygon key={`hit-${a.id}-${i}`} points={[tl, tr, br, bl].join(' ')} fill="transparent" pointerEvents="all" {...hitProps(a)} />
+            ));
+          }
           if (isBoxMark(a)) {
             const [x = 0, y = 0, rx = 0, ry = 0, bx = 0, by = 0] = a.points;
             return <polygon key={`hit-${a.id}`} points={`${x},${y} ${rx},${ry} ${rx + bx - x},${ry + by - y} ${bx},${by}`} fill="transparent" pointerEvents="all" {...hitProps(a)} />;

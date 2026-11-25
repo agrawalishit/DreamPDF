@@ -27,6 +27,7 @@ import { PasswordPrompt } from './components/PasswordPrompt';
 import { LockDialog, UnlockDialog } from './components/SecurityDialogs';
 import { insertionIndexAt } from './components/pageDrag';
 import { ReadView } from './components/ReadView';
+import { TextMarkup } from './components/TextMarkup';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
 import { SplitDialog } from './components/SplitDialog';
@@ -405,6 +406,7 @@ export function App() {
               </ViewPane>
             )}
             {doc && <FindBar doc={doc} />}
+            <TextMarkup />
             {doc && dragging && <DropOverlay />}
             <SplitDropPreview />
           </div>

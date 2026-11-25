@@ -428,8 +428,7 @@ function BarIcon({ label, onClick, children }: { label: string; onClick: () => v
 }
 
 /**
- * Lines of text as marks, in one undo step: highlights are marker strokes, underlines and
- * strike-outs are lines, so they save, move and erase like any other mark.
+ * Lines of text as one mark, saved as the PDF's own highlight, underline or strike-out.
  */
 function markLines(pageId: string, lines: { x0: number; x1: number; y0: number; y1: number }[], kind: Markup) {
   const st = useStore.getState();
@@ -437,17 +436,13 @@ function markLines(pageId: string, lines: { x0: number; x1: number; y0: number; 
   if (!ctx || !lines.length) return;
   const pdf = (x: number, y: number) => toPdfPoint(ctx.vp, x, y);
   const round = (v: number) => Math.round(v * 100) / 100;
-  const marks: Annotation[] = lines.map((l) => {
-    const h = l.y1 - l.y0;
-    if (kind === 'highlight') {
-      // Round ends, kept inside the words.
-      const inset = Math.min(h * 0.35, (l.x1 - l.x0) / 2);
-      const y = (l.y0 + l.y1) / 2;
-      return { id: newId('a'), kind: 'highlighter', color: st.highlightColor, width: round(h), points: [...pdf(l.x0 + inset, y), ...pdf(l.x1 - inset, y)] };
-    }
-    const width = Math.max(0.75, h * 0.08);
-    const y = kind === 'underline' ? l.y1 - h * 0.1 : l.y0 + h * 0.55;
-    return { id: newId('a'), kind: 'line', color: st.penColor, width: round(width), points: [...pdf(l.x0, y), ...pdf(l.x1, y)] };
-  });
-  st.setAnnotations(pageId, (list) => [...list, ...marks], `markup-${newId('g')}`);
+  const mark: Annotation = {
+    id: newId('a'),
+    kind: 'markup',
+    color: kind === 'highlight' ? st.highlightColor : st.penColor,
+    width: 0,
+    points: lines.flatMap((l) => [...pdf(l.x0, l.y0), ...pdf(l.x1, l.y0), ...pdf(l.x0, l.y1), ...pdf(l.x1, l.y1)].map(round)),
+    markup: { type: kind },
+  };
+  st.setAnnotations(pageId, (list) => [...list, mark]);
 }

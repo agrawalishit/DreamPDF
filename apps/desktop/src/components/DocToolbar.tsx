@@ -33,7 +33,7 @@ const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode
   { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={17} height={17} /> },
   { tool: 'pointer', label: 'Pointer (select, move and resize marks)', key: 'toolPointer', icon: <PointerIcon width={17} height={17} /> },
   { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={17} height={17} /> },
-  { tool: 'highlighter', label: 'Highlighter', key: 'toolHighlighter', icon: <HighlighterIcon width={17} height={17} /> },
+  { tool: 'highlighter', label: 'Highlighter (follows the words; hold Alt to draw freely)', key: 'toolHighlighter', icon: <HighlighterIcon width={17} height={17} /> },
   { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={17} height={17} /> },
   { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={17} height={17} /> },
   { tool: 'text', label: 'Text box (drag on the page)', key: 'toolText', icon: <TextBoxIcon width={17} height={17} /> },

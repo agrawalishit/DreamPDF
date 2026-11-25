@@ -4,7 +4,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   PasswordError,
   compressPdf,
-  countPdfPages,
+  inspectPdf,
   cropPdfPages,
   decryptPdf,
   encryptPdf,
@@ -54,7 +54,7 @@ describe('passwords', () => {
     expect(await isEncryptedPdf(plain)).toBe(false);
     expect(await firstPageText(locked, 'abc123')).toBe('Secret notes');
 
-    await expect(countPdfPages(locked, 'x.pdf')).rejects.toThrow(PasswordError);
+    await expect(inspectPdf(locked, 'x.pdf')).rejects.toThrow(PasswordError);
     await expect(decryptPdf(locked, '', 'x.pdf')).rejects.toMatchObject({ wrong: false });
     await expect(decryptPdf(locked, 'nope', 'x.pdf')).rejects.toMatchObject({ wrong: true });
 

@@ -503,9 +503,25 @@ textarea {
   }
 }
 
+/* pdf.js lays text out on the unturned page and leaves turning it to CSS. */
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+
 /* Text takes the press only where there is text; the rest of the page still pans. */
 .page-text .textLayer :is(span, br) {
   pointer-events: auto;
+}
+
+/* The highlighter shows its own colour while it selects. */
+.page-text.marking .textLayer ::selection {
+  background: color-mix(in srgb, var(--mark) 45%, transparent);
 }
 
 .selecting-text .textLayer {
