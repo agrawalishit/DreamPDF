@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { prefs } from './prefs';
 
 export type ThemeName = 'blue' | 'light' | 'dark' | 'warm' | 'mint' | 'lavender' | 'rose' | 'midnight' | 'forest' | 'ember' | 'ocean' | 'plum' | 'wine' | 'slate' | 'olive';
 /** `system` = Blue when Windows is in dark mode, White when it's in light mode. */
@@ -24,27 +25,8 @@ export const THEMES: Record<ThemeName, { label: string; dark: boolean; titleBar:
   olive: { label: 'Olive', dark: true, titleBar: '#0f110a', titleText: '#eceee0' },
 };
 
-const KEY = 'dreampdf.theme';
-const SETTINGS: ThemeSetting[] = ['system', 'blue', 'light', 'dark', 'warm', 'mint', 'lavender', 'rose', 'midnight', 'forest', 'ember', 'ocean', 'plum', 'wine', 'slate', 'olive'];
-
-export function getThemeSetting(): ThemeSetting {
-  try {
-    const v = localStorage.getItem(KEY) as ThemeSetting | null;
-    if (v && SETTINGS.includes(v)) return v;
-  } catch {
-    /* storage unavailable */
-  }
-  return 'system';
-}
-
-export function setThemeSetting(t: ThemeSetting): void {
-  try {
-    localStorage.setItem(KEY, t);
-  } catch {
-    /* storage unavailable */
-  }
-  applyTheme();
-}
+export const getThemeSetting = (): ThemeSetting => prefs.get('theme');
+export const setThemeSetting = (t: ThemeSetting): void => prefs.set('theme', t);
 
 const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -67,3 +49,4 @@ export function applyTheme(): void {
 }
 
 media.addEventListener('change', applyTheme);
+prefs.on('theme', applyTheme);

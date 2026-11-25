@@ -18,11 +18,12 @@ import {
   type TextContent,
   type TextFont,
 } from '@dreampdf/engine';
-import { DEFAULT_IMAGE_MARGIN, DEFAULT_WATERMARK, type ShapeType, type WatermarkOptions } from '@dreampdf/engine';
+import { DEFAULT_WATERMARK, type ShapeType, type WatermarkOptions } from '@dreampdf/engine';
 import type { Bookmark } from './lib/fileAccess';
 import type { Guides } from './lib/snap';
-import { noteTransition } from './lib/viewTransition';
+import { gridPlaces, noteTransition, readerPlaces, type ReaderPlace } from './lib/viewTransition';
 import { IS_PHONE } from './lib/phone';
+import { prefs } from './lib/prefs';
 
 /**
  * Distinct tags so you can tell which file each page came from (shown in merge documents).
@@ -51,6 +52,13 @@ export type View = 'pages' | 'read';
 export type Tool = 'hand' | 'pointer' | 'pen' | 'highlighter' | 'line' | 'eraser' | 'text' | 'shape';
 /** Reader zoom that follows the window: whole width, whole page, or none (manual). */
 export type Fit = 'width' | 'page' | null;
+/** How one open file is zoomed in the reader. */
+export interface FileZoom {
+  zoom: number;
+  fit: Fit;
+}
+/** The app's two places: Home (files stay open behind it), or the active file. */
+export type Place = 'home' | 'file';
 
 /**
  * An open tab. `file` = one opened file; `merge` = a document assembled from pages
@@ -153,15 +161,6 @@ const savedShapeStyle = (): ShapeStyle => {
 };
 
 const RULERS_KEY = 'dreampdf.rulers';
-const IMAGE_MARGIN_KEY = 'dreampdf.imageMargin';
-const savedImageMargin = () => {
-  try {
-    const v = localStorage.getItem(IMAGE_MARGIN_KEY);
-    return v === null || !Number.isFinite(Number(v)) ? DEFAULT_IMAGE_MARGIN : Number(v);
-  } catch {
-    return DEFAULT_IMAGE_MARGIN;
-  }
-};
 const savedRulers = () => {
   try {
     return localStorage.getItem(RULERS_KEY) === '1';
@@ -206,6 +205,37 @@ export interface Toast {
   id: string;
   kind: 'info' | 'error' | 'success';
   text: string;
+  /** A button on the message ("Undo"). Pressing it also closes the message. */
+  action?: ToastAction;
+}
+export interface ToastAction {
+  label: string;
+  run(): void;
+}
+
+/** Where a file was left: its page, the exact spot on it and the zoom. */
+export interface Spot extends FileZoom {
+  page: number;
+  place?: Omit<ReaderPlace, 'readIndex'>;
+}
+
+/** A loaded file to open. Without `spot` and `view` it opens where it was left, in its usual view. */
+export interface OpenItem {
+  source: Source;
+  path?: string;
+  protection?: LockOptions;
+  spot?: Spot;
+  view?: View;
+}
+
+/** A file that was closed, as it was, so it can be opened again. */
+export interface ClosedFile {
+  doc: Doc;
+  zoom: FileZoom;
+  /** Where its tab was. */
+  index: number;
+  /** Closed with changes the user chose not to keep: it comes back from the disk, as last saved. */
+  discarded: boolean;
 }
 
 export const THUMB_MIN = 96;
@@ -314,6 +344,10 @@ export interface State {
   colors: Record<string, string>;
   docs: Doc[];
   activeId: string | null;
+  /** At Home the active file is hidden, and nothing may act on it. */
+  place: Place;
+  /** Files closed this session, newest last. */
+  closed: ClosedFile[];
   selected: Set<string>;
   /** Last plainly-clicked page, for shift-click ranges. */
   anchor: string | null;
@@ -335,12 +369,13 @@ export interface State {
   highlightColor: string;
   /** Thickness of each drawing tool, in points. */
   strokeWidths: Record<StrokeTool, number>;
+  /** Every open file's own zoom, by document (see `zoomOf`). */
+  zooms: Record<string, FileZoom>;
+  /** The active file's zoom: always the same as its entry in `zooms` (`withZooms` sees to it). */
   zoom: number;
   fit: Fit;
   markSel: MarkSelection | null;
   split: SplitScreen | null;
-  /** Zoom of the split-screen side that isn't active; the active one uses `zoom` and `fit`. */
-  paneViews: Record<string, { zoom: number; fit: Fit }>;
   shapeStyle: ShapeStyle;
   /** A file being dragged out of the sidebar, to open in split screen. */
   tabDrag: { docId: string; x: number; y: number } | null;
@@ -380,20 +415,31 @@ export interface State {
   replaceSource(source: Source): void;
   rememberImage(sourceId: string, bytes: Uint8Array, mime: 'image/png' | 'image/jpeg'): void;
   /** One tab per source (with its file path, if known); activates the last one. */
-  openSources(items: { source: Source; path?: string; protection?: LockOptions }[]): void;
+  openSources(items: OpenItem[]): void;
+  goHome(): void;
+  /** From Home back to the file that was showing, if it's still open. */
+  backToFile(): void;
   /** Move a tab before another one (null = to the end). */
   moveDoc(id: string, beforeId: string | null): void;
   setProtection(docId: string, protection: LockOptions | undefined): void;
   /** New tab from existing pages (merge / images to PDF). */
   newDoc(kind: Doc['kind'], name: string, pages: PageRef[]): void;
-  closeDoc(id: string): void;
+  /**
+   * `discarded`: the user was asked and chose not to keep the changes. Without it, a file
+   * closed with unsaved changes isn't remembered, so it can't come back looking complete.
+   */
+  closeDoc(id: string, opts?: { discarded?: boolean }): void;
+  /** Put a closed file back as it was (use `reopenClosed` in actions). */
+  restoreClosed(file: ClosedFile): void;
+  dropClosed(file: ClosedFile): void;
   activate(id: string): void;
   /** Show a file beside the active one, or on `side` when already split. */
   openSplit(id: string, side?: SplitSide): void;
   swapSplit(): void;
   closeSplit(): void;
   setSplitRatio(ratio: number): void;
-  setPaneZoom(id: string, zoom: number): void;
+  /** One file's zoom (the active file or not). */
+  setFileZoom(id: string, zoom: Partial<FileZoom>): void;
   setView(view: View, readIndex?: number): void;
   /** On the active document, or on `docId` (the other side of a split screen). */
   setReadIndex(i: number, docId?: string): void;
@@ -464,22 +510,60 @@ export interface State {
   setRailWidth(px: number): void;
   setDialog(d: Dialog): void;
   setBusy(msg: string | null): void;
-  toast(kind: Toast['kind'], text: string): void;
+  /** Errors stay until closed; the rest go by themselves. */
+  toast(kind: Toast['kind'], text: string, action?: ToastAction): void;
   dismissToast(id: string): void;
 }
 
 const HISTORY_LIMIT = 200;
 /** A file opens on its pages on a PC, and for reading on a phone. */
-const FIRST_VIEW: View = IS_PHONE ? 'read' : 'pages';
+const firstView = (ownFile: boolean): View => (IS_PHONE ? 'read' : ownFile ? prefs.get('openIn') : 'pages');
 const clampZoom = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+const CLOSED_LIMIT = 10;
 
-export const useStore = create<State>()((set, get) => {
-  const active = () => get().docs.find((d) => d.id === get().activeId);
+/** How a file that was never opened before starts. A phone reads at the screen's width. */
+export function startingZoom(): FileZoom {
+  const start = IS_PHONE ? 'width' : prefs.get('startZoom');
+  return { zoom: 1, fit: start === 'actual' ? null : start };
+}
+
+/** Where a file was left last time, asked as it opens, so it's right from the first picture. Set by lib/recent.ts. */
+export const opening: { spotFor?: (doc: Doc, size: number) => Spot | undefined } = {};
+
+/**
+ * Every file has its own zoom. `zoom` and `fit` are the active file's, so whatever changes the
+ * active file, or writes `zoom` / `fit`, goes through here and both change in the same update:
+ * nothing is ever drawn with another file's zoom.
+ */
+export function withZooms(s: Pick<State, 'activeId' | 'zooms' | 'zoom' | 'fit'>, patch: Partial<State>): Partial<State> {
+  const id = patch.activeId !== undefined ? patch.activeId : s.activeId;
+  let zooms = patch.zooms ?? s.zooms;
+  if (id && (patch.zoom !== undefined || patch.fit !== undefined)) {
+    const was = zooms[id] ?? startingZoom();
+    zooms = { ...zooms, [id]: { zoom: patch.zoom ?? was.zoom, fit: patch.fit !== undefined ? patch.fit : was.fit } };
+  }
+  if (id === s.activeId && zooms === s.zooms) return patch;
+  const now = (id && zooms[id]) || startingZoom();
+  return { ...patch, zooms, zoom: now.zoom, fit: now.fit };
+}
+
+/** Never shown (every open file has its own), but one object, so a store selector can answer with it. */
+const FALLBACK_ZOOM = startingZoom();
+/** One file's zoom. */
+export const zoomOf = (s: Pick<State, 'zooms'>, docId: string): FileZoom => s.zooms[docId] ?? FALLBACK_ZOOM;
+
+export const useStore = create<State>()((rawSet, get, api) => {
+  // Every change, from here or from `useStore.setState`, keeps the zooms straight.
+  const set = (patch: Partial<State> | ((s: State) => Partial<State>)) => rawSet((s) => withZooms(s, typeof patch === 'function' ? patch(s) : patch));
+  api.setState = set as typeof api.setState;
+
+  /** The file being worked on: none while at Home. */
+  const active = () => (get().place === 'home' ? undefined : get().docs.find((d) => d.id === get().activeId));
 
   const updateDoc = (id: string, fn: (d: Doc) => Doc) => set({ docs: get().docs.map((d) => (d.id === id ? fn(d) : d)) });
 
   /** Apply a page change to a document (default: active) and record history. */
-  const commit = (next: PageRef[], docId = get().activeId, merge?: string) => {
+  const commit = (next: PageRef[], docId = active()?.id, merge?: string) => {
     const doc = get().docs.find((d) => d.id === docId);
     if (!doc || next === doc.pages) return;
     updateDoc(doc.id, (d) => ({
@@ -500,10 +584,23 @@ export const useStore = create<State>()((set, get) => {
     if ([...sel].some((id) => !live.has(id))) set({ selected: new Set([...sel].filter((id) => live.has(id))) });
   };
 
-  const addDoc = (doc: Doc) => {
-    const { split, activeId } = get();
-    set({ docs: [...get().docs, doc], activeId: doc.id, selected: new Set(), anchor: null, split: replaced(split, activeId, doc.id), fit: split ? 'page' : get().fit });
+  const addDoc = (doc: Doc, zoom: FileZoom = startingZoom(), index = get().docs.length) => {
+    const { split, activeId, docs, zooms } = get();
+    set({
+      docs: [...docs.slice(0, index), doc, ...docs.slice(index)],
+      activeId: doc.id,
+      place: 'file',
+      selected: new Set(),
+      anchor: null,
+      split: replaced(split, activeId, doc.id),
+      zooms: { ...zooms, [doc.id]: zoom },
+    });
     if (split) toReader(doc.id);
+  };
+  /** Forget where a document that can't come back was left. */
+  const forget = (id: string) => {
+    readerPlaces.delete(id);
+    gridPlaces.delete(id);
   };
   /** The split screen with a document on the side `old` was on. */
   const replaced = (split: SplitScreen | null, old: string | null, id: string): SplitScreen | null => {
@@ -519,6 +616,8 @@ export const useStore = create<State>()((set, get) => {
     colors: {},
     docs: [],
     activeId: null,
+    place: 'file',
+    closed: [],
     selected: new Set(),
     anchor: null,
     revealId: null,
@@ -532,24 +631,22 @@ export const useStore = create<State>()((set, get) => {
     penColor: INK_COLORS[0]!,
     highlightColor: HIGHLIGHT_COLORS[0]!,
     strokeWidths: savedStrokes(),
-    zoom: 1,
-    // A phone reads at the screen's width; a PC sees the whole page.
-    fit: IS_PHONE ? 'width' : 'page',
+    zooms: {},
+    ...startingZoom(),
     markSel: null,
     split: null,
-    paneViews: {},
     tabDrag: null,
     shapeStyle: savedShapeStyle(),
     rulers: savedRulers(),
     snap: null,
     markDrag: null,
-    imageMargin: savedImageMargin(),
+    imageMargin: prefs.get('imageMargin'),
     update: null,
     textStyle: savedTextStyle(),
 
     pageNumbers: DEFAULT_PAGE_NUMBERS,
     watermark: savedWatermark(),
-    imageFit: 'a4',
+    imageFit: prefs.get('imageFit'),
     thumbSize: 168,
     sidebarOpen: window.innerWidth >= 900,
     sidebarWidth: savedSidebarWidth(),
@@ -585,8 +682,8 @@ export const useStore = create<State>()((set, get) => {
     openSources(items) {
       if (items.length === 0) return;
       get().registerSources(items.map((i) => i.source));
-      for (const { source: s, path, protection } of items) {
-        addDoc({
+      for (const { source: s, path, protection, ...as } of items) {
+        const doc: Doc = {
           id: newId('doc'),
           kind: 'file',
           name: s.name,
@@ -597,28 +694,56 @@ export const useStore = create<State>()((set, get) => {
           past: [],
           future: [],
           dirty: false,
-          view: FIRST_VIEW,
+          view: as.view ?? firstView(!get().images[s.id]),
           readIndex: 0,
-        });
+        };
+        const spot = as.spot ?? opening.spotFor?.(doc, s.bytes.length);
+        if (spot) {
+          doc.readIndex = Math.min(spot.page, Math.max(0, doc.pages.length - 1));
+          if (spot.place && doc.readIndex === spot.page) readerPlaces.set(doc.id, { ...spot.place, readIndex: spot.page });
+        }
+        addDoc(doc, spot && { zoom: clampZoom(spot.zoom), fit: spot.fit });
       }
     },
 
     newDoc(kind, name, pages) {
-      addDoc({ id: newId('doc'), kind, name, pages, past: [], future: [], dirty: true, view: FIRST_VIEW, readIndex: 0 });
+      addDoc({ id: newId('doc'), kind, name, pages, past: [], future: [], dirty: true, view: firstView(false), readIndex: 0 });
     },
 
-    closeDoc(id) {
+    goHome() {
+      // What's being typed or placed is finished first; the reader notes its own spot.
       get().selectMark(null);
-      const { docs, activeId } = get();
+      set({ place: 'home', drag: null, tabDrag: null });
+    },
+    backToFile() {
+      if (get().docs.some((d) => d.id === get().activeId)) set({ place: 'file' });
+    },
+
+    closeDoc(id, opts) {
+      get().selectMark(null);
+      const { docs, activeId, zooms } = get();
       const i = docs.findIndex((d) => d.id === id);
       if (i === -1) return;
+      const doc = docs[i]!;
+      // Without a file on disk, discarded changes leave nothing to come back to.
+      const keep = doc.pages.length > 0 && (!doc.dirty || (opts?.discarded && doc.path));
+      const closed = keep ? [...get().closed, { doc, zoom: zooms[id] ?? startingZoom(), index: i, discarded: doc.dirty }] : get().closed;
       const rest = docs.filter((d) => d.id !== id);
       const { split } = get();
       const inSplit = split?.left === id || split?.right === id;
       const other = inSplit ? (split.left === id ? split.right : split.left) : null;
       const nextActive = activeId === id ? (other ?? rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
-      set({ docs: rest, activeId: nextActive, ...(activeId === id ? { selected: new Set(), anchor: null } : {}), ...(inSplit ? { split: null, paneViews: {} } : {}) });
+      const { [id]: _, ...zoomsLeft } = zooms;
+      set({ docs: rest, activeId: nextActive, zooms: zoomsLeft, closed: closed.slice(-CLOSED_LIMIT), ...(activeId === id ? { selected: new Set(), anchor: null } : {}), ...(inSplit ? { split: null } : {}) });
+      if (!keep) forget(id);
+      closed.slice(0, -CLOSED_LIMIT).forEach((c) => forget(c.doc.id));
     },
+
+    restoreClosed(file) {
+      get().dropClosed(file);
+      addDoc(file.doc, file.zoom, Math.min(file.index, get().docs.length));
+    },
+    dropClosed: (file) => set({ closed: get().closed.filter((c) => c !== file) }),
 
     moveDoc(id, beforeId) {
       const docs = get().docs;
@@ -633,28 +758,23 @@ export const useStore = create<State>()((set, get) => {
     setProtection: (docId, protection) => updateDoc(docId, (d) => ({ ...d, protection, dirty: true })),
 
     activate(id) {
-      const { activeId, split, zoom, fit, paneViews } = get();
-      if (activeId === id) return;
+      const { activeId, split, place } = get();
+      if (activeId === id) {
+        if (place === 'home') get().backToFile();
+        return;
+      }
       get().selectMark(null);
-      if (!split) return set({ activeId: id, selected: new Set(), anchor: null });
+      if (!split) return set({ activeId: id, place: 'file', selected: new Set(), anchor: null });
       // In a split screen, a file that isn't showing replaces the active side.
       const showing = split.left === id || split.right === id;
-      const view = paneViews[id] ?? { zoom, fit: 'page' as Fit };
-      set({
-        activeId: id,
-        selected: new Set(),
-        anchor: null,
-        split: showing ? split : replaced(split, activeId, id),
-        paneViews: activeId ? { ...paneViews, [activeId]: { zoom, fit } } : paneViews,
-        zoom: view.zoom,
-        fit: view.fit,
-      });
+      set({ activeId: id, place: 'file', selected: new Set(), anchor: null, split: showing ? split : replaced(split, activeId, id) });
       toReader(id);
     },
 
     openSplit(id, side) {
-      const { docs, activeId, split, zoom } = get();
+      const { docs, activeId, split } = get();
       if (!activeId || docs.length < 2) return;
+      get().backToFile();
       if (split && side) {
         const other = side === 'left' ? split.right : split.left;
         if (id === other) return get().swapSplit();
@@ -662,14 +782,13 @@ export const useStore = create<State>()((set, get) => {
         if (id === replacing) return get().activate(id);
         set({ split: { ...split, [side]: id } });
         // The replaced file is gone from the screen, so activate() mustn't look for it.
-        if (activeId === replacing) set({ activeId: other, zoom: get().paneViews[other]?.zoom ?? zoom, fit: get().paneViews[other]?.fit ?? 'page' });
+        if (activeId === replacing) set({ activeId: other });
         get().activate(id);
         return;
       }
       if (split) return get().activate(id);
       const other = id !== activeId ? activeId : docs.find((d) => d.id !== id)!.id;
-      const view = { zoom, fit: 'page' as Fit };
-      set({ split: { left: side === 'left' ? id : other, right: side === 'left' ? other : id, ratio: 0.5 }, paneViews: { [other]: view, [id]: view }, fit: 'page' });
+      set({ split: { left: side === 'left' ? id : other, right: side === 'left' ? other : id, ratio: 0.5 } });
       toReader(other);
       toReader(id);
       get().activate(id);
@@ -680,14 +799,16 @@ export const useStore = create<State>()((set, get) => {
       if (split) set({ split: { ...split, left: split.right, right: split.left, ratio: 1 - split.ratio } });
     },
 
-    closeSplit: () => set({ split: null, paneViews: {} }),
+    closeSplit: () => set({ split: null }),
     setSplitRatio(ratio) {
       const { split } = get();
       if (split) set({ split: { ...split, ratio } });
     },
-    setPaneZoom(id, zoom) {
-      const { paneViews } = get();
-      set({ paneViews: { ...paneViews, [id]: { fit: paneViews[id] ? paneViews[id].fit : 'page', zoom } } });
+    setFileZoom(id, zoom) {
+      const { zooms, docs } = get();
+      if (!docs.some((d) => d.id === id)) return;
+      const next = { ...zoomOf({ zooms }, id), ...zoom };
+      set({ zooms: { ...zooms, [id]: { zoom: clampZoom(next.zoom), fit: next.fit } } });
     },
 
     setView(view, readIndex) {
@@ -721,12 +842,13 @@ export const useStore = create<State>()((set, get) => {
       commit((active()?.pages ?? []).flatMap((p) => (ids.has(p.id) ? [p, { ...p, id: newId() }] : [p])));
     },
     insert(pages, at) {
+      if (!active()) return;
       commit(insertPages(active()?.pages ?? [], pages, at));
       // Highlight what just arrived so it's easy to spot.
       set({ selected: new Set(pages.map((p) => p.id)), anchor: pages[0]?.id ?? null, revealId: pages[0]?.id ?? null });
     },
     insertInto(docId, pages, at) {
-      if (docId === get().activeId) return get().insert(pages, at ?? active()?.pages.length ?? 0);
+      if (docId === active()?.id) return get().insert(pages, at ?? active()?.pages.length ?? 0);
       const doc = get().docs.find((d) => d.id === docId);
       if (doc) commit(insertPages(doc.pages, pages, at ?? doc.pages.length), docId);
     },
@@ -734,7 +856,7 @@ export const useStore = create<State>()((set, get) => {
     setAnnotations(pageId, update, merge) {
       commit(
         (active()?.pages ?? []).map((p) => (p.id === pageId ? { ...p, annotations: update(p.annotations ?? []) } : p)),
-        get().activeId,
+        undefined,
         merge,
       );
     },
@@ -773,7 +895,7 @@ export const useStore = create<State>()((set, get) => {
         const target = get().docs.find((d) => d.id === toDocId);
         if (!target) return;
         // Each file has its own undo history, so this is one step in each.
-        commit(pages.map((p) => (p.id === sel.pageId ? { ...p, annotations: (p.annotations ?? []).filter((a) => a.id !== sel.id) } : p)), get().activeId, merge);
+        commit(pages.map((p) => (p.id === sel.pageId ? { ...p, annotations: (p.annotations ?? []).filter((a) => a.id !== sel.id) } : p)), undefined, merge);
         commit(target.pages.map((p) => (p.id === toPageId ? { ...p, annotations: [...(p.annotations ?? []), { ...mark, points }] } : p)), toDocId, merge);
         get().activate(toDocId);
         set({ markSel: { ...sel, pageId: toPageId } });
@@ -785,7 +907,7 @@ export const useStore = create<State>()((set, get) => {
           if (p.id === toPageId) return { ...p, annotations: [...(p.annotations ?? []), { ...mark, points }] };
           return p;
         }),
-        get().activeId,
+        undefined,
         merge,
       );
       set({ markSel: { ...sel, pageId: toPageId } });
@@ -811,18 +933,14 @@ export const useStore = create<State>()((set, get) => {
     },
 
     setGuides(pageId, update) {
-      const id = get().activeId;
+      const id = active()?.id;
       if (!id) return;
       updateDoc(id, (d) => ({ ...d, guides: { ...d.guides, [pageId]: update(d.guides?.[pageId] ?? { x: [], y: [] }) } }));
     },
 
     setImageMargin(imageMargin) {
       set({ imageMargin });
-      try {
-        localStorage.setItem(IMAGE_MARGIN_KEY, String(imageMargin));
-      } catch {
-        /* storage unavailable */
-      }
+      if (prefs.get('imageMargin') !== imageMargin) prefs.set('imageMargin', imageMargin);
     },
 
     deleteMark() {
@@ -843,6 +961,7 @@ export const useStore = create<State>()((set, get) => {
     },
 
     replacePages(replacements, derived) {
+      if (!active()) return;
       const sources = new Map(get().sources);
       const colors = { ...get().colors };
       for (const { source, from } of derived) {
@@ -890,7 +1009,10 @@ export const useStore = create<State>()((set, get) => {
         set({ selected: new Set(pages.slice(Math.max(lo, 0), hi + 1).map((p) => p.id)) });
       }
     },
-    selectAll: () => set({ selected: new Set(active()?.pages.map((p) => p.id)) }),
+    selectAll() {
+      const doc = active();
+      if (doc) set({ selected: new Set(doc.pages.map((p) => p.id)) });
+    },
     clearSelection: () => set({ selected: new Set(), anchor: null }),
     setRevealId: (revealId) => set({ revealId }),
     setGlowId: (glowId) => set({ glowId }),
@@ -937,7 +1059,10 @@ export const useStore = create<State>()((set, get) => {
         /* storage unavailable */
       }
     },
-    setImageFit: (imageFit) => set({ imageFit }),
+    setImageFit(imageFit) {
+      set({ imageFit });
+      if (prefs.get('imageFit') !== imageFit) prefs.set('imageFit', imageFit);
+    },
     setThumbSize: (px) => set({ thumbSize: Math.round(Math.min(THUMB_MAX, Math.max(THUMB_MIN, px))) }),
     stepThumbSize(direction) {
       const cur = get().thumbSize;
@@ -1003,29 +1128,33 @@ export const useStore = create<State>()((set, get) => {
     setDialog: (dialog) => set({ dialog }),
     setBusy: (busy) => set({ busy }),
 
-    toast(kind, text) {
+    toast(kind, text, action) {
       const id = newId('t');
-      set({ toasts: [...get().toasts, { id, kind, text }] });
-      setTimeout(() => get().dismissToast(id), kind === 'error' ? 8000 : 4000);
+      // The same message again replaces the one that's up, so errors (which stay) don't pile up.
+      set({ toasts: [...get().toasts.filter((t) => t.kind !== kind || t.text !== text), { id, kind, text, action }] });
+      // Long enough to read, and to reach its button.
+      if (kind !== 'error') setTimeout(() => get().dismissToast(id), action ? 8000 : 4000);
     },
     dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
   };
 });
 
-/** The active document (re-renders when it changes). */
-export const useActiveDoc = () => useStore((s) => s.docs.find((d) => d.id === s.activeId));
-export const getActiveDoc = () => {
-  const s = useStore.getState();
-  return s.docs.find((d) => d.id === s.activeId);
-};
+const activeIn = (s: Pick<State, 'docs' | 'activeId' | 'place'>) => (s.place === 'home' ? undefined : s.docs.find((d) => d.id === s.activeId));
+
+/** The document being worked on (re-renders when it changes). None while at Home. */
+export const useActiveDoc = () => useStore(activeIn);
+export const getActiveDoc = () => activeIn(useStore.getState());
+
+type TargetState = Pick<State, 'selected' | 'previewId' | 'previewOpen' | 'docs' | 'activeId' | 'place'>;
 
 /**
  * The one rule for page actions (toolbar, preview panel, keyboard): the selected pages,
  * or, when nothing is selected, the page shown in the preview panel.
  */
-export function actionTargets(s: Pick<State, 'selected' | 'previewId' | 'previewOpen' | 'docs' | 'activeId'> = useStore.getState()): Set<string> {
+export function actionTargets(s: TargetState = useStore.getState()): Set<string> {
+  const doc = activeIn(s);
+  if (!doc) return new Set();
   if (s.selected.size) return s.selected;
-  const doc = s.docs.find((d) => d.id === s.activeId);
   if (s.previewOpen && s.previewId && doc?.view === 'pages' && doc.pages.some((p) => p.id === s.previewId)) {
     return new Set([s.previewId]);
   }
@@ -1033,16 +1162,16 @@ export function actionTargets(s: Pick<State, 'selected' | 'previewId' | 'preview
 }
 
 /** "3 selected pages" / "page 5" for tooltips and headings. */
-export function describeTargets(s: Pick<State, 'selected' | 'previewId' | 'previewOpen' | 'docs' | 'activeId'>): string {
+export function describeTargets(s: TargetState): string {
   const t = actionTargets(s);
+  if (!t.size) return '';
   if (s.selected.size) return `${t.size} selected page${t.size === 1 ? '' : 's'}`;
-  const doc = s.docs.find((d) => d.id === s.activeId);
-  const i = doc?.pages.findIndex((p) => t.has(p.id)) ?? -1;
+  const i = activeIn(s)?.pages.findIndex((p) => t.has(p.id)) ?? -1;
   return i >= 0 ? `page ${i + 1}` : '';
 }
 
 /** Re-renders when the action targets change. */
 export const useActionTargets = () =>
   useStore(
-    useShallow((s) => ({ selected: s.selected, previewId: s.previewId, previewOpen: s.previewOpen, docs: s.docs, activeId: s.activeId })),
+    useShallow((s) => ({ selected: s.selected, previewId: s.previewId, previewOpen: s.previewOpen, docs: s.docs, activeId: s.activeId, place: s.place })),
   );

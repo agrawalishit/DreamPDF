@@ -1,33 +1,21 @@
 import { create } from 'zustand';
 import { IS_PHONE } from './phone';
 import { isTauri } from './fileAccess';
+import { prefs } from './prefs';
 
 /**
  * Touch feedback from the phone's own vibration motor (short, crisp taps, not a buzz).
  * Off the phone, or switched off in Settings, every call does nothing.
  */
 
-const KEY = 'dreampdf.haptics';
-const saved = () => {
-  try {
-    return localStorage.getItem(KEY) !== '0';
-  } catch {
-    return true;
-  }
-};
-
-export const useHaptics = create<{ on: boolean; set(on: boolean): void }>()((set) => ({
-  on: saved(),
+export const useHaptics = create<{ on: boolean; set(on: boolean): void }>()(() => ({
+  on: prefs.get('haptics'),
   set(on) {
-    set({ on });
-    try {
-      localStorage.setItem(KEY, on ? '1' : '0');
-    } catch {
-      /* ignore */
-    }
+    prefs.set('haptics', on);
     if (on) haptic.select();
   },
 }));
+prefs.on('haptics', (on) => useHaptics.setState({ on }));
 
 type Plugin = typeof import('@tauri-apps/plugin-haptics');
 let plugin: Promise<Plugin | null> | null = null;

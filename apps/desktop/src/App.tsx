@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { startOcr } from './lib/ocr';
 import { startUpdateChecks } from './lib/updates';
+import { trackRecentFiles } from './lib/recent';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -311,6 +312,7 @@ export function App() {
   usePaste();
   useEffect(startUpdateChecks, []);
   useEffect(startOcr, []);
+  useEffect(() => (IS_PHONE ? undefined : trackRecentFiles()), []); // the phone starts its own
   useAutoSidebar();
   useNoBrowserContextMenu();
   useNoPageZoom();

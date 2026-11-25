@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { prefs } from './prefs';
 
 /**
  * Reading comfort on the phone: the colour pages are shown in (the file itself never changes)
@@ -6,24 +7,6 @@ import { create } from 'zustand';
  */
 
 export type PageTone = 'normal' | 'sepia' | 'dark';
-
-const TONE_KEY = 'dreampdf.pageTone';
-const AWAKE_KEY = 'dreampdf.keepAwake';
-
-const read = (key: string) => {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-};
-const write = (key: string, value: string) => {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* ignore */
-  }
-};
 
 interface ReadingState {
   tone: PageTone;
@@ -33,18 +16,14 @@ interface ReadingState {
   setAwake(on: boolean): void;
 }
 
-export const useReading = create<ReadingState>()((set) => ({
-  tone: (['normal', 'sepia', 'dark'] as const).find((t) => t === read(TONE_KEY)) ?? 'normal',
-  awake: read(AWAKE_KEY) !== '0',
-  setTone(tone) {
-    set({ tone });
-    write(TONE_KEY, tone);
-  },
-  setAwake(awake) {
-    set({ awake });
-    write(AWAKE_KEY, awake ? '1' : '0');
-  },
+export const useReading = create<ReadingState>()(() => ({
+  tone: prefs.get('pageTone'),
+  awake: prefs.get('keepAwake'),
+  setTone: (tone) => prefs.set('pageTone', tone),
+  setAwake: (awake) => prefs.set('keepAwake', awake),
 }));
+prefs.on('pageTone', (tone) => useReading.setState({ tone }));
+prefs.on('keepAwake', (awake) => useReading.setState({ awake }));
 
 /** After this long without a touch, the screen may sleep again (a phone left reading on a desk). */
 const IDLE_MS = 15 * 60 * 1000;
