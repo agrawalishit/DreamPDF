@@ -59,7 +59,8 @@ export function Menu({
     <div
       ref={wrap}
       className="fixed z-50"
-      style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: 'hidden' }}
+      // Unseen until placed, but not `visibility: hidden`, which couldn't take the focus.
+      style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, opacity: 0 }}
       onPointerDown={keep}
       onPointerMove={keep}
       onPointerUp={keep}

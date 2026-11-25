@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as pdfjs from 'pdfjs-dist';
 import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
 import { wheelZoomFactor } from '../lib/wheelZoom';
-import { comboOf, matches, type ShortcutId } from '../lib/shortcuts';
+import { comboOf, pressesControl, matches, type ShortcutId } from '../lib/shortcuts';
 import { newId, quadsOf, type Annotation, type HiddenLine, type PageNumberOptions, type PageRef, type Source, type WatermarkOptions } from '@dreampdf/engine';
 import { MarkEditor, boxPoints, deselectedAt, startMove } from './MarkEditor';
 import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type Viewport } from '../lib/geometry';
@@ -442,7 +442,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       const s = useStore.getState();
       const t = e.target as HTMLElement | null;
       if (s.activeId !== docId || s.place === 'home') return;
-      if (s.dialog || s.busy || s.drag || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'))) return;
+      if (s.dialog || s.busy || s.drag || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) || pressesControl(e)) return;
       const el = scrollRef.current;
       if (!el) return;
       const doc = s.docs.find((d) => d.id === s.activeId);

@@ -496,6 +496,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Where the keyboard is, in the theme's colour; parts may draw their own. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent-500);
+    outline-offset: 1px;
+  }
+}
+
 input,
 textarea {
   user-select: text;

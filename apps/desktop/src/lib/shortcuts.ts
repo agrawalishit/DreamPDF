@@ -157,6 +157,16 @@ const CODE_KEYS: Record<string, string> = {
 const MODIFIER_KEYS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'Fn', 'OS']);
 
 /** The combo a key press stands for, or null for a lone modifier. */
+/**
+ * Space or Enter on a button the keyboard is on: they press it, whatever shortcut they also are.
+ * (A button just clicked with the mouse keeps the focus too, but not visibly: shortcuts go on.)
+ */
+export const pressesControl = (e: KeyboardEvent): boolean =>
+  (e.key === ' ' || e.key === 'Enter') &&
+  e.target instanceof Element &&
+  e.target.matches(':focus-visible') &&
+  e.target.matches('button, a[href], summary, select, [role="button"], [role="tab"], [role="switch"], [role="radio"], [role="menuitem"]');
+
 export function comboOf(e: KeyboardEvent | React.KeyboardEvent): string | null {
   if (MODIFIER_KEYS.has(e.key)) return null;
   let key: string;

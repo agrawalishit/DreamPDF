@@ -9,7 +9,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { exportSelected, insertFiles, mergeFiles, openFiles, pickAndOpen, printActive, quitApp, save, saveCopy } from './actions';
 import { pasteClipboard } from './lib/paste';
 import { playViewEnter } from './lib/viewTransition';
-import { comboOf, matches } from './lib/shortcuts';
+import { comboOf, matches, pressesControl } from './lib/shortcuts';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
 import { actionTargets, getActiveDoc, useActiveDoc, useStore } from './store';
 import { DocToolbar } from './components/DocToolbar';
@@ -74,7 +74,7 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       const c = comboOf(e);
-      if (!c) return;
+      if (!c || pressesControl(e)) return;
       const is = (id: Parameters<typeof matches>[1]) => matches(c, id);
       if (is('fullscreen')) {
         e.preventDefault();
