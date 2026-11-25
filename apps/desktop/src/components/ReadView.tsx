@@ -10,7 +10,7 @@ import { DEFAULT_PAGE, toPdfPoint, totalRotation, viewport, type PageInfo, type 
 import { isBoxMark } from '../lib/snap';
 import { useOcrLines } from '../lib/ocr';
 import { PAGE_ANNOTATIONS, getPage, getPageInfo, holdPage, peekThumbnail } from '../lib/thumbnails';
-import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc, type StrokeTool, type Tool } from '../store';
+import { ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, zoomOf, type Doc, type StrokeTool, type Tool } from '../store';
 import { Mark, MarkPath, NumberOverlay, PageSvg, WatermarkOverlay, pathD } from './Annotations';
 import { readerPlaces, readerReady } from '../lib/viewTransition';
 import { SearchHits } from './SearchHits';
@@ -121,9 +121,9 @@ export interface PageContext {
 export function ReadView({ doc }: { doc: Doc }) {
   const sources = useStore((s) => s.sources);
   const active = useStore((s) => s.activeId === doc.id);
-  // The other side of a split screen keeps its own zoom.
-  const zoom = useStore((s) => (s.activeId === doc.id || !s.paneViews[doc.id] ? s.zoom : s.paneViews[doc.id]!.zoom));
-  const fit = useStore((s) => (s.activeId === doc.id || !s.paneViews[doc.id] ? s.fit : s.paneViews[doc.id]!.fit));
+  // Each file's own, whether or not it's the active one (split screen).
+  const zoom = useStore((s) => zoomOf(s, doc.id).zoom);
+  const fit = useStore((s) => zoomOf(s, doc.id).fit);
   const tool = useStore((s) => s.tool);
   const rulers = useStore((s) => s.rulers) && active;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -211,7 +211,7 @@ export function ReadView({ doc }: { doc: Doc }) {
   }, []);
 
   // ---- fit width / fit page -------------------------------------------------
-  const fitPageIndex = useRef(doc.readIndex);
+  const fitPageIndex = useRef(place.current?.fitPage ?? doc.readIndex);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !fit || !ready) return;
@@ -224,11 +224,13 @@ export function ReadView({ doc }: { doc: Doc }) {
           : Math.min(availW / page.width, (el.clientHeight - GAP * 2) / page.height);
       const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
       const s = useStore.getState();
-      const isActive = s.activeId === doc.id;
-      const now = isActive ? s.zoom : (s.paneViews[doc.id]?.zoom ?? s.zoom);
-      if (Math.abs(clamped - now) <= 0.001) return;
-      if (isActive) useStore.setState({ zoom: clamped });
-      else s.setPaneZoom(doc.id, clamped);
+      if (Math.abs(clamped - zoomOf(s, doc.id).zoom) <= 0.001) return;
+      // The window or split was resized while reading: the line at the top stays there.
+      if (!IS_PHONE && pending.current === null && !place.current) {
+        const box = el.getBoundingClientRect();
+        setAnchor(box.left + box.width / 2, box.top);
+      }
+      s.setFileZoom(doc.id, { zoom: clamped });
     };
     apply();
     const ro = new ResizeObserver(apply);
@@ -246,11 +248,13 @@ export function ReadView({ doc }: { doc: Doc }) {
   }, [fit, trim, ready, zoom, maxWidth]);
 
   const fitTo = useCallback((mode: 'width' | 'page') => {
-    const i = useStore.getState().docs.find((d) => d.id === useStore.getState().activeId)?.readIndex ?? 0;
+    const s = useStore.getState();
+    const i = s.docs.find((d) => d.id === doc.id)?.readIndex ?? 0;
     fitPageIndex.current = i;
     pending.current = i;
-    useStore.getState().setFit(mode);
-  }, []);
+    place.current = null;
+    s.setFileZoom(doc.id, { fit: mode });
+  }, [doc.id]);
 
   // ---- zoom keeping a point fixed ----------------------------------------
   /** Page under a viewport point plus where in that page it is, to restore after zooming. */
@@ -280,9 +284,10 @@ export function ReadView({ doc }: { doc: Doc }) {
     if (!el) return;
     const box = el.getBoundingClientRect();
     pending.current = null;
+    place.current = null;
     setAnchor(clientX ?? box.left + box.width / 2, clientY ?? box.top + box.height / 2);
-    useStore.getState().setZoom(next);
-  }, []);
+    useStore.getState().setFileZoom(doc.id, { zoom: next, fit: null });
+  }, [doc.id]);
 
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -337,6 +342,7 @@ export function ReadView({ doc }: { doc: Doc }) {
             fy: (el.scrollTop - t.offsetTop) / Math.max(1, t.offsetHeight),
             fx: el.scrollLeft / Math.max(1, el.scrollWidth),
             readIndex: current,
+            fitPage: fitPageIndex.current,
           });
         }
       });
@@ -356,7 +362,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       if (!e.ctrlKey) return;
       e.preventDefault();
       useStore.getState().activate(docId);
-      const z = useStore.getState().zoom;
+      const z = zoomOf(useStore.getState(), docId).zoom;
       zoomAround(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z * wheelZoomFactor(e))), e.clientX, e.clientY);
     };
     el.addEventListener('wheel', onWheel, { passive: false });
@@ -379,7 +385,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       useStore.getState().activate(docId);
       const r = inner.getBoundingClientRect();
       const [mx, my] = mid(e.touches);
-      pinch = { dist: Math.max(1, spread(e.touches)), zoom: useStore.getState().zoom, left: r.left, top: r.top, cx: mx - r.left, cy: my - r.top, s: 1, mx, my };
+      pinch = { dist: Math.max(1, spread(e.touches)), zoom: zoomOf(useStore.getState(), docId).zoom, left: r.left, top: r.top, cx: mx - r.left, cy: my - r.top, s: 1, mx, my };
       inner.style.transformOrigin = '0 0';
       inner.style.willChange = 'transform';
     };
@@ -434,7 +440,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       const t = e.target as HTMLElement | null;
-      if (s.activeId !== docId) return;
+      if (s.activeId !== docId || s.place === 'home') return;
       if (s.dialog || s.busy || s.drag || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'))) return;
       const el = scrollRef.current;
       if (!el) return;
@@ -482,7 +488,16 @@ export function ReadView({ doc }: { doc: Doc }) {
   useEffect(() => {
     const api: Partial<ReaderApi> = {};
     apis.set(docId, api);
-    api.goTo = goTo;
+    api.goTo = (i) => {
+      // Asked for from outside the pages (page box, pages panel): hold that page from here on,
+      // not the spot the file was opened at. (On a phone, Navigate.tsx lets go of the spot itself.)
+      if (!IS_PHONE) {
+        pending.current = i;
+        place.current = null;
+        readerPlaces.delete(docId);
+      }
+      goTo(i);
+    };
     api.zoomTo = (z) => zoomAround(z);
     api.zoomAt = (z, x, y) => zoomAround(z, x, y);
     api.fitWidthZoom = () => {
@@ -558,7 +573,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       const box = scrollRef.current?.getBoundingClientRect();
       const r = pageEls.current[i]?.getBoundingClientRect();
       if (!box || !r) return null;
-      const z = useStore.getState().zoom;
+      const z = zoomOf(useStore.getState(), docId).zoom;
       return [
         ((Math.max(box.left, r.left) + Math.min(box.right, r.right)) / 2 - r.left) / z,
         ((Math.max(box.top, r.top) + Math.min(box.bottom, r.bottom)) / 2 - r.top) / z,

@@ -1,4 +1,6 @@
 mod bookmarks;
+mod recent;
+mod recent_list;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -527,6 +529,18 @@ fn set_titlebar(window: tauri::WebviewWindow, caption: String, text: String) {
   let _ = (window, caption, text);
 }
 
+/// Whether closing the window only hides it (the default) or asks to quit.
+#[cfg(desktop)]
+struct KeepRunning(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn set_keep_running(app: AppHandle, on: bool) {
+  #[cfg(desktop)]
+  app.state::<KeepRunning>().0.store(on, std::sync::atomic::Ordering::Relaxed);
+  #[cfg(mobile)]
+  let _ = (app, on);
+}
+
 #[tauri::command]
 fn quit_app(app: AppHandle) {
   app.exit(0);
@@ -582,6 +596,8 @@ pub fn run() {
       let _ = app.emit(if merge { "merge-pending" } else { "files-pending" }, ());
     }))
     .plugin(tauri_plugin_updater::Builder::new().build());
+  #[cfg(desktop)]
+  let builder = builder.manage(KeepRunning(true.into()));
   #[cfg(mobile)]
   let builder = builder.plugin(tauri_plugin_fs::init()).plugin(tauri_plugin_haptics::init());
 
@@ -589,6 +605,7 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .manage(Mutex::new(files))
     .manage(bookmarks::BookmarksState::default())
+    .manage(recent::RecentsState::default())
     .invoke_handler(tauri::generate_handler![
       take_pending_files,
       take_merge_files,
@@ -607,6 +624,14 @@ pub fn run() {
       bookmarks::bookmark_remove,
       bookmarks::bookmark_open,
       bookmarks::bookmarks_folder,
+      recent::recent_list,
+      recent::recent_put,
+      recent::recent_remove,
+      recent::recent_pin,
+      recent::recent_clear,
+      recent::recent_missing,
+      recent::recent_open,
+      set_keep_running,
       set_titlebar,
       is_default_pdf_app,
       open_default_apps_settings,
@@ -614,11 +639,16 @@ pub fn run() {
     ])
     .on_window_event(|window, event| match event {
       // Closing the window only hides it: documents and edits stay in memory.
-      // Quit from the tray icon (or end the process) to really exit.
+      // Quit from the tray icon (or end the process) to really exit. With "Keep running" off,
+      // closing is quitting: the UI asks about unsaved changes first, and calls quit_app.
       #[cfg(desktop)]
       WindowEvent::CloseRequested { api, .. } => {
         api.prevent_close();
-        let _ = window.hide();
+        if window.state::<KeepRunning>().0.load(std::sync::atomic::Ordering::Relaxed) {
+          let _ = window.hide();
+        } else {
+          let _ = window.app_handle().emit("quit-requested", ());
+        }
       }
       WindowEvent::DragDrop(DragDropEvent::Drop { paths, position }) => {
         let app = window.app_handle();

@@ -2,6 +2,7 @@ import { check, type Update } from '@tauri-apps/plugin-updater';
 import { useStore } from '../store';
 import { confirmAction } from './confirm';
 import { isTauri } from './fileAccess';
+import { prefs } from './prefs';
 
 /**
  * New versions, from GitHub Releases. This is the only thing DreamPDF does online, it sends
@@ -9,28 +10,14 @@ import { isTauri } from './fileAccess';
  * is checked against the public key in `tauri.conf.json`.
  */
 
-const AUTO_KEY = 'dreampdf.autoUpdateCheck';
 const FIRST_CHECK_MS = 5_000;
 /** The window only hides on close, so the app can stay running for days. */
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 
 let found: Update | null = null;
 
-export function autoCheckOn(): boolean {
-  try {
-    return localStorage.getItem(AUTO_KEY) !== '0';
-  } catch {
-    return true;
-  }
-}
-
-export function setAutoCheck(on: boolean) {
-  try {
-    localStorage.setItem(AUTO_KEY, on ? '1' : '0');
-  } catch {
-    /* storage unavailable */
-  }
-}
+export const autoCheckOn = (): boolean => prefs.get('autoUpdateCheck');
+export const setAutoCheck = (on: boolean) => prefs.set('autoUpdateCheck', on);
 
 /** Ask GitHub for a newer version. Throws if it can't be reached. */
 export async function checkForUpdate(): Promise<boolean> {

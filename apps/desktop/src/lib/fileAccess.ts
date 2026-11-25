@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { capped, readList, withEntry, type RecentFile } from './recentList';
 
 export interface PickedFile {
   name: string;
@@ -48,6 +49,27 @@ export interface Bookmarks {
   showFolder(): Promise<void>;
 }
 
+/** The PC's recent files, kept across restarts (see lib/recent.ts, which is what screens use). */
+export interface Recents {
+  /** Newest first, with pictures. */
+  list(): Promise<RecentFile[]>;
+  /**
+   * Add or update entries, by link. Pins are left as they are, and an entry without a `thumb`
+   * keeps the one it had ('' removes it). Only files the user opened are accepted.
+   * `bytes` are the (single) entry's file, for the browser, which can't read it again.
+   */
+  put(entries: RecentFile[], bytes?: Uint8Array): Promise<void>;
+  /** Forget a file (the file itself isn't touched). */
+  remove(link: string): Promise<void>;
+  pin(link: string, pinned: boolean): Promise<void>;
+  /** Forget all but pinned files. */
+  clear(): Promise<void>;
+  /** The links whose files aren't there any more. */
+  missing(): Promise<string[]>;
+  /** Read a file on the list again; null if it's gone. */
+  open(link: string): Promise<PickedFile | null>;
+}
+
 /**
  * Everything platform-specific about files lives behind this interface.
  * The engine never sees paths (Android will use content URIs instead).
@@ -66,6 +88,8 @@ export interface FileAccess {
   readOpened(files: OpenedFile[]): Promise<PickedFile[]>;
   /** Only where files have stable paths (desktop). */
   bookmarks?: Bookmarks;
+  /** Recent files that can be opened again after a restart (PC; the phone keeps links itself). */
+  recents?: Recents;
   /** Show a file in the system's file manager, selected. */
   reveal?(path: string): Promise<void>;
   /** Hand a file to another app (phone: the share sheet); `title` heads the sheet. */
@@ -192,6 +216,75 @@ const tauriFileAccess: FileAccess = {
     open: (path) => invoke<OpenedFile>('bookmark_open', { path }),
     showFolder: () => invoke('bookmarks_folder'),
   },
+
+  recents: {
+    list: () => invoke<RecentFile[]>('recent_list'),
+    put: (entries) => invoke('recent_put', { entries }),
+    remove: (link) => invoke('recent_remove', { link }),
+    pin: (link, pinned) => invoke('recent_pin', { link, pinned }),
+    clear: () => invoke('recent_clear'),
+    missing: () => invoke<string[]>('recent_missing'),
+    async open(link) {
+      const file = await invoke<OpenedFile | null>('recent_open', { link });
+      return file && (await readOpened([file]))[0]!;
+    },
+  },
+};
+
+// ---- recent files in a browser (the dev build) -------------------------------------
+// The list is in localStorage; the files' bytes are in IndexedDB, so they can be reopened.
+
+const RECENT_KEY = 'dreampdf.recentFiles';
+
+async function byteStore<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const r = indexedDB.open('dreampdf-recent', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('files');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const r = work(db.transaction('files', mode).objectStore('files'));
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+const browserRecents: Recents = {
+  list: async () => readList(localStorage.getItem(RECENT_KEY)),
+  async put(entries, bytes) {
+    let files = readList(localStorage.getItem(RECENT_KEY));
+    for (const e of entries) {
+      const old = files.find((f) => f.link === e.link);
+      const next = { ...e, thumb: e.thumb ?? old?.thumb, pinned: old?.pinned };
+      files = old && old.at === e.at ? files.map((f) => (f === old ? next : f)) : withEntry(files, next, () => false);
+    }
+    localStorage.setItem(RECENT_KEY, JSON.stringify(files));
+    if (bytes && entries[0]) await byteStore('readwrite', (s) => s.put(bytes, entries[0]!.link));
+  },
+  async remove(link) {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(readList(localStorage.getItem(RECENT_KEY)).filter((f) => f.link !== link)));
+    await byteStore('readwrite', (s) => s.delete(link));
+  },
+  async pin(link, pinned) {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(capped(readList(localStorage.getItem(RECENT_KEY)).map((f) => (f.link === link ? { ...f, pinned } : f)))));
+  },
+  async clear() {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(readList(localStorage.getItem(RECENT_KEY)).filter((f) => f.pinned)));
+  },
+  async missing() {
+    const have = await byteStore('readonly', (s) => s.getAllKeys());
+    return readList(localStorage.getItem(RECENT_KEY)).map((f) => f.link).filter((l) => !have.includes(l));
+  },
+  async open(link) {
+    const name = readList(localStorage.getItem(RECENT_KEY)).find((f) => f.link === link)?.name;
+    const bytes = name && (await byteStore<Uint8Array | undefined>('readonly', (s) => s.get(link)));
+    return name && bytes ? { name, bytes } : null;
+  },
 };
 
 const browserFileAccess: FileAccess = {
@@ -229,6 +322,8 @@ const browserFileAccess: FileAccess = {
   async readOpened() {
     return [];
   },
+
+  recents: browserRecents,
 };
 
 export async function readBrowserFiles(files: File[]): Promise<PickedFile[]> {

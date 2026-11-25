@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { useStore, type Doc } from '../store';
+import { prefs } from './prefs';
 import { getPageInfo, getThumbnail } from './thumbnails';
 
 /**
@@ -16,15 +17,6 @@ export interface Trim {
   x1: number;
 }
 
-const KEY = 'dreampdf.trimMargins';
-const saved = () => {
-  try {
-    return localStorage.getItem(KEY) !== '0';
-  } catch {
-    return true;
-  }
-};
-
 interface TrimState {
   /** The setting: trim margins when reading (phone). */
   on: boolean;
@@ -32,18 +24,12 @@ interface TrimState {
   set(on: boolean): void;
 }
 
-export const useTrim = create<TrimState>()((set) => ({
-  on: saved(),
+export const useTrim = create<TrimState>()(() => ({
+  on: prefs.get('trimMargins'),
   byDoc: {},
-  set(on) {
-    set({ on });
-    try {
-      localStorage.setItem(KEY, on ? '1' : '0');
-    } catch {
-      /* ignore */
-    }
-  },
+  set: (on) => prefs.set('trimMargins', on),
 }));
+prefs.on('trimMargins', (on) => useTrim.setState({ on }));
 
 /** The trim the reader should use for a document (none when the setting is off). */
 export const useDocTrim = (docId: string) => useTrim((s) => (s.on ? (s.byDoc[docId] ?? null) : null));

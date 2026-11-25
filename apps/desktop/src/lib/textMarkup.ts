@@ -1,6 +1,7 @@
 import { newId, onMarkup, quadsOf, type Annotation, type MarkupType } from '@dreampdf/engine';
 import { useStore } from '../store';
 import { toPdfPoint, type Viewport } from './geometry';
+import { prefs } from './prefs';
 
 /** Marking selected text: from the browser's selection to highlight / underline / strike-out marks. */
 
@@ -136,18 +137,5 @@ export function markSelection(type: MarkupType, vpOf: (pageId: string) => Viewpo
 
 // ---- the bar over selected text --------------------------------------------------
 
-const BAR_KEY = 'dreampdf.selectionBar';
-export const selectionBarOn = () => {
-  try {
-    return localStorage.getItem(BAR_KEY) !== '0';
-  } catch {
-    return true;
-  }
-};
-export const setSelectionBar = (on: boolean) => {
-  try {
-    localStorage.setItem(BAR_KEY, on ? '1' : '0');
-  } catch {
-    /* storage unavailable */
-  }
-};
+export const selectionBarOn = () => prefs.get('selectionBar');
+export const setSelectionBar = (on: boolean) => prefs.set('selectionBar', on);

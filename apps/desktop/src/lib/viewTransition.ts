@@ -13,7 +13,16 @@ let pending: Pending | null = null;
  * it survives zoom changes), plus the page the reader was "on".
  */
 export const gridPlaces = new Map<string, number>();
-export const readerPlaces = new Map<string, { top: number; fy: number; fx: number; readIndex: number }>();
+export const readerPlaces = new Map<string, ReaderPlace>();
+
+export interface ReaderPlace {
+  top: number;
+  fy: number;
+  fx: number;
+  readIndex: number;
+  /** The page "fit page" fits (pages can differ in size), so coming back fits the same one. */
+  fitPage?: number;
+}
 
 const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;

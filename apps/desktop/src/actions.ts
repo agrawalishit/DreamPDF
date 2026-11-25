@@ -13,6 +13,10 @@ import { invoke } from '@tauri-apps/api/core';
 import { confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
 import { bakeImageMarks } from './lib/markImage';
+import { IS_PHONE } from './lib/phone';
+import { prefs } from './lib/prefs';
+import { recentReady, rememberNow, useRecent } from './lib/recent';
+import { readerPlaces } from './lib/viewTransition';
 import { ocrLines } from './lib/ocr';
 import { renderForPrint } from './lib/print';
 import { textFontsReady } from './lib/textFonts';
@@ -72,7 +76,8 @@ async function pick(opts?: { imagesOnly?: boolean }): Promise<PickedFile[]> {
 
 /** Open files as new tabs. */
 export async function openFiles(files: PickedFile[]): Promise<void> {
-  const loaded = await load(files);
+  // Where each file was left is known by the time it opens.
+  const [loaded] = await Promise.all([load(files), recentReady()]);
   useStore.getState().openSources(
     loaded.map((l) => ({ source: l.source, path: l.image ? undefined : l.path, protection: l.protection })),
   );
@@ -88,7 +93,7 @@ export async function insertFiles(files: PickedFile[], at?: number, docId?: stri
   const pages = loaded.flatMap((l) => pagesOfSource(l.source));
   if (pages.length === 0) return 0;
   const s = useStore.getState();
-  s.insertInto(docId ?? s.activeId ?? '', pages, at ?? null);
+  s.insertInto(docId ?? getActiveDoc()?.id ?? '', pages, at ?? null);
   return pages.length;
 }
 
@@ -242,7 +247,7 @@ export async function save(): Promise<void> {
   const doc = getActiveDoc();
   if (!doc || doc.pages.length === 0) return;
   if (!doc.path || !fileAccess.overwrite) return saveCopy();
-  if (!doc.overwriteOk) {
+  if (!doc.overwriteOk && prefs.get('askReplace')) {
     const ok = await confirmAction(
       // Android's links mean nothing to people: name the file instead.
       `Save changes over the original file?\n\n${doc.path.startsWith('content://') ? doc.name : doc.path}\n\nThe original will be replaced. Use "Save a copy" to keep it.`,
@@ -338,7 +343,97 @@ export async function printActive(): Promise<void> {
 export async function quitApp(): Promise<void> {
   const dirty = useStore.getState().docs.some((d) => d.dirty);
   if (dirty && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit'))) return;
+  await rememberNow();
   await invoke('quit_app');
+}
+
+// ---- settings the rest of the app has to be told about ------------------------------
+
+// Closing the window hides it (the default) or quits, which is Rust's to know. Closing then
+// asks `quitApp`, like the tray's Quit, so unsaved changes are never lost.
+if (isTauri() && !IS_PHONE) {
+  const tell = (on: boolean) => void invoke('set_keep_running', { on }).catch(() => undefined);
+  if (!prefs.get('keepRunning')) tell(false);
+  prefs.on('keepRunning', tell);
+}
+
+// However image settings change (a dialog, the settings window, a reset), open image pages follow.
+const followImageSettings = () => {
+  const { imageFit, imageMargin } = useStore.getState();
+  const [fit, margin] = [prefs.get('imageFit'), prefs.get('imageMargin')];
+  if (fit !== imageFit || margin !== imageMargin) void applyImageFit(fit, margin);
+};
+prefs.on('imageFit', followImageSettings);
+prefs.on('imageMargin', followImageSettings);
+
+// ---- closed and recent files ----------------------------------------------------------
+
+/** Open the file closed last again (Ctrl+Shift+T), on its page and zoom. False if there is none. */
+export async function reopenClosed(): Promise<boolean> {
+  const s = useStore.getState();
+  const file = s.closed.at(-1);
+  if (!file) return false;
+  const { doc } = file;
+  const open = doc.path && s.docs.find((d) => d.path === doc.path);
+  if (open) {
+    s.dropClosed(file);
+    s.activate(open.id);
+    return true;
+  }
+  if (!file.discarded) {
+    s.restoreClosed(file);
+    return true;
+  }
+  // Its changes were thrown away: it comes back as it is on the disk, and says so.
+  s.dropClosed(file);
+  try {
+    const loaded = await load(await fileAccess.readOpened([{ path: doc.path!, name: doc.name }]));
+    const place = readerPlaces.get(doc.id);
+    readerPlaces.delete(doc.id);
+    s.openSources(
+      loaded.map((l) => ({
+        source: l.source,
+        path: l.path,
+        protection: l.protection,
+        view: doc.view,
+        spot: { ...file.zoom, page: doc.readIndex, place: place?.readIndex === doc.readIndex ? place : undefined },
+      })),
+    );
+    if (loaded.length) s.toast('info', `"${doc.name}" is open as it was last saved, without the changes you didn't keep.`);
+  } catch (e) {
+    s.toast('error', errorText(e));
+  }
+  return true;
+}
+
+/** Open a file from the Recent list on a PC (or show it if it's open). False if it's gone, which is said. */
+export async function openRecent(link: string): Promise<boolean> {
+  const s = useStore.getState();
+  const entry = useRecent.getState().files.find((f) => f.link === link);
+  const open = s.docs.find((d) => d.path === link || (entry?.stored && d.path === entry.stored));
+  if (open) {
+    s.activate(open.id);
+    return true;
+  }
+  try {
+    const file = (await fileAccess.recents?.open(link)) ?? null;
+    const missing = new Set(useRecent.getState().missing);
+    if (file) missing.delete(link);
+    else missing.add(link);
+    useRecent.setState({ missing });
+    if (file) {
+      await openFiles([file]);
+      return true;
+    }
+    const name = entry?.name ?? baseName(link);
+    s.toast('error', `"${name}" isn't where it was. It may have been moved, renamed or deleted, or its drive isn't connected.`, {
+      label: 'Remove from list',
+      run: () => useRecent.getState().remove(link),
+    });
+  } catch (e) {
+    s.toast('error', errorText(e));
+  }
+  return false;
 }
 
 // ---- bookmarks ----------------------------------------------------------------
