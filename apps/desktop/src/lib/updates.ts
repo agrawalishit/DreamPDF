@@ -1,6 +1,6 @@
 import { check, type Update } from '@tauri-apps/plugin-updater';
+import { readyToLeave } from '../actions';
 import { useStore } from '../store';
-import { confirmAction } from './confirm';
 import { isTauri } from './fileAccess';
 import { prefs } from './prefs';
 
@@ -45,11 +45,8 @@ export function startUpdateChecks(): () => void {
 /** Download and install. The installer closes DreamPDF and opens the new version. */
 export async function installUpdate(): Promise<void> {
   if (!found) return;
+  if (!(await readyToLeave('update'))) return;
   const s = useStore.getState();
-  if (s.docs.some((d) => d.dirty)) {
-    const go = await confirmAction('Updating closes DreamPDF, and some documents have unsaved changes. Update anyway?', 'Update', { danger: true });
-    if (!go) return;
-  }
   let total = 0;
   let got = 0;
   s.setBusy('Downloading update…');
