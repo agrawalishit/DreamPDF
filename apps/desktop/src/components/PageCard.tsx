@@ -41,6 +41,16 @@ export function useThumbnail(source: Source | undefined, pageIndex: number, cssW
   return { ref, url, failed };
 }
 
+/** The angle to show: follows `rotation` by the short way, so a fourth right turn goes on to 360 instead of spinning back to 0. */
+function useTurn(rotation: number): number {
+  const turn = useRef({ rotation, shown: rotation });
+  if (turn.current.rotation !== rotation) {
+    const by = ((rotation - turn.current.rotation + 540) % 360) - 180;
+    turn.current = { rotation, shown: turn.current.shown + by };
+  }
+  return turn.current.shown;
+}
+
 /** Page numbers to preview on a thumbnail: the options plus this page's place in the output. */
 export interface ThumbNumbers {
   opts: PageNumberOptions;
@@ -67,6 +77,7 @@ export function Thumb({
   height?: number;
 }) {
   const { ref, url, failed } = useThumbnail(source, page.pageIndex, size);
+  const angle = useTurn(page.rotation);
   const marks = page.annotations ?? [];
   // Only look up page geometry when there is something to draw over the page.
   const info = usePageInfo(marks.length || numbers || watermark ? source : undefined, page.pageIndex);
@@ -89,7 +100,7 @@ export function Thumb({
       {url ? (
         <div
           className="relative bg-white shadow-sm ring-1 ring-black/10 transition-transform duration-200"
-          style={{ transform: `rotate(${page.rotation}deg)` }}
+          style={{ transform: `rotate(${angle}deg)` }}
         >
           <img src={url} alt="" draggable={false} className="block" style={{ maxWidth: size - 12, maxHeight: height - 12 }} />
           {info && marks.length > 0 && (

@@ -20,6 +20,14 @@ const VARIANTS: Record<Variant, string> = {
   danger: 'text-red-600 hover:bg-red-500/10 active:bg-red-500/15 dark:text-red-400',
 };
 
+/**
+ * Whether the caller sets this itself, so the default must be left out: with both classes there
+ * Tailwind's own order decides (h-8 beats h-6), not the order they're written in. A phone keeps
+ * the bigger default, for fingers.
+ */
+const sets = (className: string | undefined, utility: string) =>
+  !IS_PHONE && new RegExp(`(^|\\s)${utility}-`).test(className ?? '');
+
 export function Button({
   variant = 'ghost',
   pressed,
@@ -31,7 +39,9 @@ export function Button({
       type="button"
       aria-pressed={pressed}
       className={cx(
-        'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium whitespace-nowrap',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-[13px] font-medium whitespace-nowrap',
+        !sets(className, 'h') && 'h-8',
+        !sets(className, 'px') && 'px-2.5',
         'transition-[background-color,color,box-shadow,transform] duration-150 ease-out enabled:active:scale-[0.97]',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent-500 disabled:cursor-default',
         VARIANTS[variant],
@@ -50,7 +60,7 @@ export function IconButton({
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; variant?: Variant; pressed?: boolean }) {
-  return <Button aria-label={label} title={label} className={cx('w-8 px-0', className)} {...props} />;
+  return <Button aria-label={label} title={label} className={cx(!sets(className, 'w') && 'w-8', 'px-0', className)} {...props} />;
 }
 
 export function Divider() {
@@ -294,7 +304,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.value)}
           className={cx(
             'relative flex flex-1 items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-200',
-            value === o.value ? 'text-accent-700 dark:text-accent-200' : 'text-ink-muted hover:text-ink',
+            value === o.value ? 'text-accent-700 dark:text-accent-300' : 'text-ink-muted hover:text-ink',
           )}
         >
           {o.label}

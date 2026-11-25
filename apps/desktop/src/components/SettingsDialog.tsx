@@ -34,10 +34,10 @@ const DARK_THEMES: ThemeSetting[] = ['blue', 'dark', 'midnight', 'forest', 'embe
 /** Colours for the little previews (mirrors index.css). */
 const SWATCH: Record<ThemeName, { canvas: string; panel: string; tile: string; line: string; accent: string }> = {
   blue: { canvas: '#0b1120', panel: '#111a2c', tile: '#1d2a47', line: '#aab6cc', accent: '#2f6fed' },
-  light: { canvas: '#e6ebf3', panel: '#ffffff', tile: '#e8edf5', line: '#5f6b80', accent: '#2f6fed' },
+  light: { canvas: '#e6ebf3', panel: '#ffffff', tile: '#e8edf5', line: '#5c687d', accent: '#2f6fed' },
   dark: { canvas: '#0e0f11', panel: '#18191c', tile: '#292a2f', line: '#b4b6bd', accent: '#2f6fed' },
-  warm: { canvas: '#efe3d5', panel: '#fffaf4', tile: '#f1e5d7', line: '#7e6352', accent: '#e8630f' },
-  mint: { canvas: '#dcebe5', panel: '#fbfefd', tile: '#e2efe9', line: '#536f68', accent: '#0f8a7e' },
+  warm: { canvas: '#efe3d5', panel: '#fffaf4', tile: '#f1e5d7', line: '#775c4c', accent: '#e8630f' },
+  mint: { canvas: '#dcebe5', panel: '#fbfefd', tile: '#e2efe9', line: '#4f6b64', accent: '#0f8a7e' },
   lavender: { canvas: '#e6e3f4', panel: '#fdfcff', tile: '#ebe8f6', line: '#655f88', accent: '#7247d6' },
   rose: { canvas: '#f3e1e6', panel: '#fffbfc', tile: '#f6e7eb', line: '#80596a', accent: '#c92a72' },
   midnight: { canvas: '#000000', panel: '#0b0b0d', tile: '#1d1d21', line: '#b9bac1', accent: '#7c4fe0' },

@@ -147,7 +147,7 @@ export function ShortcutsDialog() {
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         {recording ? (
-                          <span className="animate-pulse rounded-md bg-accent-500/15 px-2 py-1 text-xs font-medium text-accent-700 ring-1 ring-accent-500 dark:text-accent-200">
+                          <span className="animate-pulse rounded-md bg-accent-500/15 px-2 py-1 text-xs font-medium text-accent-700 ring-1 ring-accent-500 dark:text-accent-300">
                             {capture.mode === 'add' ? 'Press another shortcut…' : 'Press new keys…'}
                           </span>
                         ) : (

@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
-    "test": "npm run test -w @dreampdf/engine"
+    "test": "npm run test -w @dreampdf/engine && npm run design-check",
+    "design-check": "node scripts/design-check.mjs"
   }
 }
