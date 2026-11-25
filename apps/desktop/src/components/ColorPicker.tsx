@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { STROKE_RANGE, useStore, type StrokeTool } from '../store';
 import { ChevronDownIcon } from './icons';
+import { Popover } from './Popover';
 import { cx, useDismiss } from './ui';
 import { tip } from './parts/tip';
 
@@ -101,7 +102,7 @@ export function ColorPicker({
         <ChevronDownIcon width={14} height={14} className="text-ink-muted" />
       </button>
       {open && (
-        <div className="anim-menu absolute top-full left-0 z-30 mt-1.5 w-[15.5rem] rounded-xl border border-line bg-elevated p-3 shadow-xl shadow-black/20">
+        <Popover className="w-[15.5rem] p-3">
           {onNone && (
             <button
               type="button"
@@ -149,7 +150,7 @@ export function ColorPicker({
               ))}
             </div>
           </div>
-        </div>
+        </Popover>
       )}
     </div>
   );
@@ -185,7 +186,7 @@ export function ThicknessPicker({ tool, color }: { tool: StrokeTool; color: stri
         <ChevronDownIcon width={14} height={14} className="text-ink-muted" />
       </button>
       {open && (
-        <div className="anim-menu absolute top-full left-0 z-30 mt-1.5 w-56 rounded-xl border border-line bg-elevated p-3 shadow-xl shadow-black/20">
+        <Popover className="w-56 p-3">
           <div className="mb-2 flex items-baseline justify-between text-xs">
             <span className="font-medium text-ink">Thickness</span>
             <span className="text-ink-muted tabular-nums">{width} pt</span>
@@ -216,7 +217,7 @@ export function ThicknessPicker({ tool, color }: { tool: StrokeTool; color: stri
               </button>
             ))}
           </div>
-        </div>
+        </Popover>
       )}
     </div>
   );

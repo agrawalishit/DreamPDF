@@ -1,31 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { comboOf, keyHint, keyLabel, matches } from '../lib/shortcuts';
-import { createPortal } from 'react-dom';
+import { comboOf, keyHint, matches } from '../lib/shortcuts';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type Modifier } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { PageRef } from '@dreampdf/engine';
-import { docFileName, exportPages } from '../actions';
+import { TONE, TOOLS, toolContext, type Tool } from '../lib/tools';
 import { RAIL_MAX, RAIL_MIN, getActiveDoc, useActiveDoc, useStore, type View } from '../store';
-import {
-  CheckIcon,
-  CopyIcon,
-  CropIcon,
-  FilePlusIcon,
-  ExtractIcon,
-  ImageDownIcon,
-  RotateLeftIcon,
-  RotateRightIcon,
-  SparklesIcon,
-  TrashIcon,
-  XIcon,
-} from './icons';
+import { CheckIcon, MoreIcon, XIcon } from './icons';
 import { EASE_OUT, SPEED } from './parts/motion';
+import { Menu, MenuButton } from './parts/Menu';
 import { Thumb } from './PageCard';
-import { addBlankPage } from '../pageTools';
 import { readerApi } from './ReadView';
 import { SideSlot } from './SideSlot';
-import { IconButton, MenuList, cx, useDismiss } from './ui';
+import { IconButton, cx, type MenuItem } from './ui';
 
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
@@ -115,7 +102,7 @@ function RailItem({
 export function PageRail({ width }: { width: number }) {
   const doc = useActiveDoc();
   const selected = useStore((s) => s.selected);
-  const { select, clearSelection, rotate, remove, duplicate, move, setRailOpen, setDialog } = useStore.getState();
+  const { select, clearSelection, remove, move, setRailOpen } = useStore.getState();
   const listRef = useRef<HTMLUListElement>(null);
   // The list's real inner width (the scrollbar takes some of the panel's width).
   const [listWidth, setListWidth] = useState(0);
@@ -130,7 +117,6 @@ export function PageRail({ width }: { width: number }) {
   }, []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const menuRef = useDismiss(menu !== null, closeMenu);
   const pages = doc?.pages ?? [];
   const readIndex = doc?.readIndex ?? 0;
 
@@ -186,19 +172,6 @@ export function PageRail({ width }: { width: number }) {
     if (now >= 0 && now !== readIndex) requestAnimationFrame(() => go(now));
   };
 
-  const extract = () => {
-    const t = railTargets();
-    exportPages(pages.filter((p) => t.has(p.id)), docFileName(doc, ' (extract)'));
-  };
-  /** Page tools open on the targets: make sure they're the selection. */
-  const openTool = (d: 'crop' | 'enhance' | 'toImages') => {
-    if (!n) {
-      const cur = pages[readIndex];
-      if (cur) select(cur.id, 'single');
-    }
-    setDialog(d);
-  };
-
   const onKeyDown = (e: KeyboardEvent) => {
     const c = comboOf(e);
     if (matches(c, 'delete')) {
@@ -215,12 +188,27 @@ export function PageRail({ width }: { width: number }) {
     }
   };
 
-  const tools = [
-    { label: `Rotate ${what} left`, icon: <RotateLeftIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => rotate(railTargets(), -90) },
-    { label: `Rotate ${what} right`, icon: <RotateRightIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => rotate(railTargets(), 90) },
-    { label: `Duplicate ${what}`, icon: <CopyIcon width={16} height={16} />, tone: 'text-tool-arrange', run: () => duplicate(railTargets()) },
-    { label: `Save ${what} as a new PDF`, icon: <ExtractIcon width={16} height={16} />, tone: 'text-tool-new-file', run: extract },
-    { label: `Delete ${what} (${keyLabel('delete')})`, icon: <TrashIcon width={16} height={16} />, tone: 'text-tool-delete', run: () => remove(railTargets()) },
+  const ctx = toolContext();
+  const item = (t: Tool, label = t.name): MenuItem => ({
+    label,
+    icon: <t.icon className={cx('size-icon-md', t.group !== 'delete' && TONE[t.group])} />,
+    shortcut: t.group === 'delete' ? keyHint('delete') : undefined,
+    danger: t.group === 'delete',
+    onSelect: () => t.run(),
+  });
+  /** Everything else for these pages: the right-click menu, and the same behind the ⋯ button. */
+  const others = (rotate: boolean): (MenuItem | 'sep')[] => [
+    ...(rotate ? [item(TOOLS.rotateLeft), item(TOOLS.rotateRight)] : []),
+    item(TOOLS.duplicate),
+    item(TOOLS.insertBlank, 'Add blank page after'),
+    'sep',
+    item(TOOLS.crop),
+    item(TOOLS.enhance),
+    'sep',
+    item(TOOLS.extractSelected, n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF'),
+    item(TOOLS.savePagesAsImages, n > 1 ? `Save ${n} pages as images…` : 'Save as image…'),
+    'sep',
+    item(TOOLS.deletePages, n > 1 ? `Delete ${n} pages` : 'Delete page'),
   ];
 
   return (
@@ -238,12 +226,17 @@ export function PageRail({ width }: { width: number }) {
           <XIcon width={14} height={14} />
         </IconButton>
       </div>
-      <div className="flex shrink-0 items-center justify-between gap-0.5 border-y border-line px-1.5 py-1">
-        {tools.map((t) => (
-          <IconButton key={t.label} label={t.label} className={cx('h-7 w-7', t.tone)} disabled={!pages.length} onClick={t.run}>
-            {t.icon}
+      {/* Turning a page is what reading needs; the rest is one step behind. */}
+      <div role="toolbar" aria-label={`Tools for ${what}`} className="flex shrink-0 items-center gap-0.5 border-y border-line px-1.5 py-1">
+        {[TOOLS.rotateLeft, TOOLS.rotateRight].map((t) => (
+          <IconButton key={t.id} label={t.hint({ ...ctx, what })} className="h-7 w-7" disabled={!pages.length} onClick={() => t.run()}>
+            <t.icon className={cx('size-icon-md', TONE[t.group])} />
           </IconButton>
         ))}
+        <span className="min-w-0 flex-1 truncate px-1 text-xs text-ink-faint">{n > 0 ? '' : 'This page'}</span>
+        <MenuButton items={() => others(false)} align="end" aria-label={`More for ${what}`} tip={`More for ${what}`} disabled={!pages.length} className="h-7 w-7 px-0">
+          <MoreIcon className="size-icon-md" />
+        </MenuButton>
       </div>
       <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[verticalOnly]} onDragEnd={onDragEnd}>
         <SortableContext items={pages.map((p) => p.id)} strategy={verticalListSortingStrategy}>
@@ -275,33 +268,7 @@ export function PageRail({ width }: { width: number }) {
         Drag to reorder · Ctrl/Shift+click to select
       </p>
 
-      {menu &&
-        createPortal(
-          <div
-            ref={menuRef}
-            className="fixed z-50"
-            style={{ left: Math.min(menu.x, window.innerWidth - 250), top: Math.max(8, Math.min(menu.y, window.innerHeight - 380)) }}
-            onContextMenu={(e) => e.preventDefault()}
-          >
-            <MenuList
-              onClose={closeMenu}
-              items={[
-                { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, onSelect: () => rotate(railTargets(), -90) },
-                { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, onSelect: () => rotate(railTargets(), 90) },
-                { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, onSelect: () => duplicate(railTargets()) },
-                'sep',
-                { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={16} height={16} />, onSelect: extract },
-                { label: 'Add blank page after', icon: <FilePlusIcon width={16} height={16} />, onSelect: () => addBlankPage() },
-                { label: 'Crop & straighten…', icon: <CropIcon width={16} height={16} />, onSelect: () => openTool('crop') },
-                { label: 'Enhance for print…', icon: <SparklesIcon width={16} height={16} />, onSelect: () => openTool('enhance') },
-                { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => openTool('toImages') },
-                'sep',
-                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={16} height={16} />, shortcut: keyHint('delete'), danger: true, onSelect: () => remove(railTargets()) },
-              ]}
-            />
-          </div>,
-          document.body,
-        )}
+      {menu && <Menu at={menu} items={others(true)} onClose={closeMenu} label={`Tools for ${what}`} />}
     </aside>
   );
 }

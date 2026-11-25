@@ -1,236 +1,149 @@
-import { useCallback, useEffect, useState } from 'react';
-import { SHAPES, shapePath } from '@dreampdf/engine';
-import { keyLabel, type ShortcutId } from '../lib/shortcuts';
-import { pickAndInsert } from '../actions';
-import { getActiveDoc, useStore, type Doc, type Tool, type StrokeTool } from '../store';
-import { closeFind, openFind, useFind } from './FindBar';
-import { ColorPicker, NO_COLOR, ThicknessPicker } from './ColorPicker';
-import {
-  BookIcon,
-  ChevronDownIcon,
-  EraserIcon,
-  FilesIcon,
-  GridIcon,
-  HandIcon,
-  HighlighterIcon,
-  ImageIcon,
-  LineIcon,
-  MergeIcon,
-  PenIcon,
-  PlusIcon,
-  PointerIcon,
-  RulerIcon,
-  SearchIcon,
-  ShapesIcon,
-  TextBoxIcon,
-  FilePlusIcon,
-} from './icons';
-import { addBlankPage } from '../pageTools';
-import { readerApi } from './ReadView';
-import { Button, Divider, IconButton, MenuList, Segmented, cx, useDismiss } from './ui';
-import { tip } from './parts/tip';
+import type { ReactNode } from 'react';
+import { usePref } from '../lib/prefs';
+import { keyHint } from '../lib/shortcuts';
+import { TONE, TOOLS, useToolContext, type Tool, type ToolContext, type ToolId } from '../lib/tools';
+import { useStore, type Doc, type View } from '../store';
+import { BookIcon, ChevronDownIcon, GridIcon, MoreIcon, PlusIcon } from './icons';
+import { MARK_HIDEABLE, MarkTools, ToolStyle } from './MarkTools';
+import { MenuButton } from './parts/Menu';
+import { useFit } from './useFit';
+import { Button, Divider, Segmented, cx, type MenuItem } from './ui';
+import { PageNav, ThumbControls, ZoomControls } from './ViewControls';
 
-const TOOLS: { tool: Tool; label: string; key: ShortcutId; icon: React.ReactNode }[] = [
-  { tool: 'hand', label: 'Hand (scroll and pan)', key: 'toolHand', icon: <HandIcon width={20} height={20} /> },
-  { tool: 'pointer', label: 'Pointer (select, move and resize marks)', key: 'toolPointer', icon: <PointerIcon width={20} height={20} /> },
-  { tool: 'pen', label: 'Pen', key: 'toolPen', icon: <PenIcon width={20} height={20} /> },
-  { tool: 'highlighter', label: 'Highlighter (follows the words; hold Alt to draw freely)', key: 'toolHighlighter', icon: <HighlighterIcon width={20} height={20} /> },
-  { tool: 'line', label: 'Line (hold Shift for 45°)', key: 'toolLine', icon: <LineIcon width={20} height={20} /> },
-  { tool: 'eraser', label: 'Eraser (click a mark)', key: 'toolEraser', icon: <EraserIcon width={20} height={20} /> },
-  { tool: 'text', label: 'Text box (drag on the page)', key: 'toolText', icon: <TextBoxIcon width={20} height={20} /> },
+/** What a bar gives up, one after the other, until it fits; `hide` puts one more tool into the More menu. */
+type Give = 'slider' | 'names' | 'words' | 'arrows' | 'fit' | 'zoom' | 'hide';
+
+/** The bar's measure: which things it has given up at the level that fits. */
+function useGiving(order: Give[], key: string) {
+  const names = usePref('toolNames');
+  // `always`: names stay and tools go into More instead. `never`: they are gone from the start.
+  const steps = names === 'auto' ? order : order.filter((g) => g !== 'names');
+  const { ref, level } = useFit(steps.length + 1, `${key} ${names}`);
+  const given = steps.slice(0, level);
+  return {
+    ref,
+    gave: (g: Give) => given.includes(g) || (g === 'names' && names === 'never'),
+    hidden: given.filter((g) => g === 'hide').length,
+  };
+}
+
+const bar = 'flex h-11 min-w-0 items-center gap-1 px-2';
+const room = <div data-room className="min-w-2 flex-1" />;
+
+function ViewSwitch({ view, words }: { view: View; words: boolean }) {
+  const label = (icon: ReactNode, text: string) => (
+    <>
+      {icon}
+      <span className={words ? undefined : 'sr-only'}>{text}</span>
+    </>
+  );
+  return (
+    <Segmented
+      label="View"
+      className="shrink-0"
+      value={view}
+      onChange={(v) => useStore.getState().setView(v)}
+      options={[
+        { value: 'read', label: label(<BookIcon className="size-icon-md" />, 'Read') },
+        { value: 'pages', label: label(<GridIcon className="size-icon-md" />, 'Pages') },
+      ]}
+    />
+  );
+}
+
+/** Hover text: what it would do and to which pages, or why it can't. */
+function toolTip(t: Tool, ctx: ToolContext) {
+  const why = t.reason(ctx);
+  return { tip: why ? t.name.replace('…', '') : t.hint(ctx), shortcut: t.shortcut, why, disabled: !!why };
+}
+
+const INSERT: [ToolId, string][] = [
+  ['insertBlank', 'Blank page'],
+  ['insertPages', 'Pages from open files…'],
+  ['insertFiles', 'PDF or image from computer…'],
+  ['insertImages', 'Images as pages…'],
 ];
 
-/** Insertion point: after the last selected page, else at the end. */
-function insertionIndex(): number {
-  const doc = getActiveDoc();
-  const { selected } = useStore.getState();
-  if (!doc) return 0;
-  const idxs = doc.pages.flatMap((p, i) => (selected.has(p.id) ? [i] : []));
-  return idxs.length ? Math.max(...idxs) + 1 : doc.pages.length;
-}
+const asItem = (t: Tool, ctx: ToolContext, label = t.name): MenuItem => ({
+  label,
+  icon: <t.icon className={cx('size-icon-md', TONE[t.group])} />,
+  shortcut: t.shortcut && keyHint(t.shortcut),
+  disabled: !!t.reason(ctx),
+  why: t.reason(ctx),
+  onSelect: () => t.run(),
+});
 
-function InsertMenu() {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const ref = useDismiss(open, close);
-  const setDialog = useStore((s) => s.setDialog);
+/** In order; the ones at the end go into the More menu first. Delete stands apart and never goes there. */
+const PAGE_TOOLS: ToolId[] = ['rotateLeft', 'rotateRight', 'duplicate', 'extractSelected', 'crop', 'enhance'];
+const PAGES_GIVE: Give[] = ['slider', 'names', 'words', 'fit', ...PAGE_TOOLS.slice(2).map(() => 'hide' as const)];
+
+function PageTool({ t, ctx, named, className }: { t: Tool; ctx: ToolContext; named: boolean; className?: string }) {
   return (
-    <div ref={ref} className="relative">
-      <Button variant="outline" onClick={() => setOpen((o) => !o)} aria-expanded={open} tip="Insert pages">
-        <PlusIcon width={16} height={16} />
-        <span className="@max-[34rem]:hidden">Insert</span>
-        <ChevronDownIcon width={14} height={14} className="-mr-0.5 text-ink-muted" />
-      </Button>
-      {open && (
-        <div className="absolute top-full right-0 z-30 mt-1.5">
-          <MenuList
-            onClose={close}
-            items={[
-              { label: 'Blank page', icon: <FilePlusIcon width={16} height={16} />, onSelect: () => addBlankPage() },
-              { label: 'Pages from open files…', icon: <FilesIcon width={16} height={16} />, onSelect: () => setDialog('insert') },
-              { label: 'PDF or image from computer…', icon: <PlusIcon width={16} height={16} />, onSelect: () => pickAndInsert(insertionIndex()) },
-              {
-                label: 'Images as pages…',
-                icon: <ImageIcon width={16} height={16} />,
-                onSelect: () => pickAndInsert(insertionIndex(), { imagesOnly: true }),
-              },
-            ]}
-          />
-        </div>
-      )}
-    </div>
+    <Button {...toolTip(t, ctx)} aria-label={t.shortName} onClick={() => t.run()} className={cx('h-8', named ? 'px-2' : 'w-8 px-0', className)}>
+      <t.icon className={cx('size-icon-lg', TONE[t.group])} />
+      {named && t.shortName}
+    </Button>
   );
 }
 
-/** The shape tool: opens the shapes to pick from, like Paint's. */
-function ShapeMenu() {
-  const on = useStore((s) => s.tool === 'shape');
-  const current = useStore((s) => s.shapeStyle.type);
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  const ref = useDismiss(open, close);
-  const { setTool, setShapeStyle } = useStore.getState();
+/** Pages: what can be done to the selected pages, else the one in the preview. */
+function PagesBar() {
+  const ctx = useToolContext();
+  const { ref, gave, hidden } = useGiving(PAGES_GIVE, 'pages');
+  const named = !gave('names');
+  const shown = PAGE_TOOLS.slice(0, PAGE_TOOLS.length - hidden);
   return (
-    <div ref={ref} className="relative">
-      <IconButton label={`Shapes (${keyLabel('toolShape')})`} pressed={on} onClick={() => setOpen((o) => !o)}>
-        <ShapesIcon width={20} height={20} />
-      </IconButton>
-      {open && (
-        <div role="menu" aria-label="Shapes" className="anim-menu absolute top-full left-0 z-30 mt-1.5 grid w-[11.25rem] grid-cols-5 gap-0.5 rounded-xl border border-line bg-elevated p-1.5 shadow-xl shadow-black/20">
-          {SHAPES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={s.id === current}
-              aria-label={s.label}
-              {...tip(s.label)}
-              onClick={() => {
-                setShapeStyle({ type: s.id });
-                setTool('shape');
-                close();
-              }}
-              className={cx('grid h-8 w-8 place-items-center rounded-md text-ink hover:bg-hover', s.id === current && on && 'bg-accent-500/14 text-accent-700 dark:text-accent-300')}
-            >
-              <svg width={20} height={20} viewBox="-1 -1 20 20" fill="none" stroke="currentColor" strokeWidth={1.3} aria-hidden>
-                <path d={shapePath(s.id, 18, 18)} />
-              </svg>
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Go-to-page box: shows the current page, Enter jumps. */
-function PageBox({ doc }: { doc: Doc }) {
-  const [text, setText] = useState(String(doc.readIndex + 1));
-  useEffect(() => setText(String(doc.readIndex + 1)), [doc.readIndex]);
-  return (
-    <label className="flex items-center gap-1.5 text-[13px] text-ink-muted">
-      <input
-        aria-label="Page number"
-        value={text}
-        onChange={(e) => setText(e.target.value.replace(/\D/g, ''))}
-        onFocus={(e) => e.target.select()}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            const n = Math.min(doc.pages.length, Math.max(1, Number(text) || 1));
-            readerApi.goTo?.(n - 1);
-            (e.target as HTMLInputElement).blur();
-          } else if (e.key === 'Escape') (e.target as HTMLInputElement).blur();
-        }}
-        onBlur={() => setText(String(doc.readIndex + 1))}
-        className="h-7 w-11 rounded-md border border-line-strong bg-canvas text-center text-[13px] text-ink tabular-nums outline-none focus:border-accent-500"
-      />
-      <span className="whitespace-nowrap tabular-nums">/ {doc.pages.length}</span>
-    </label>
-  );
-}
-
-export function DocToolbar({ doc }: { doc: Doc }) {
-  const tool = useStore((s) => s.tool);
-  const rulers = useStore((s) => s.rulers);
-  const shapeStyle = useStore((s) => s.shapeStyle);
-  const penColor = useStore((s) => s.penColor);
-  const highlightColor = useStore((s) => s.highlightColor);
-  const { setView, setTool, setInkColor, setRulers, setShapeStyle } = useStore.getState();
-  const reading = doc.view === 'read';
-  const finding = useFind((s) => s.open);
-  const current = tool === 'highlighter' ? highlightColor : penColor;
-  const showColors = tool === 'pen' || tool === 'highlighter' || tool === 'line';
-
-  return (
-    <div className="@container shrink-0 border-b border-line bg-panel">
-      <div className="flex h-11 min-w-0 items-center gap-1 px-2">
-        <Segmented
-          value={doc.view}
-          onChange={(v) => setView(v)}
-          options={[
-            { value: 'pages', label: <><GridIcon width={16} height={16} /><span className="@max-[42rem]:hidden">Pages</span></> },
-            { value: 'read', label: <><BookIcon width={16} height={16} /><span className="@max-[42rem]:hidden">Read</span></> },
-          ]}
-        />
-
-        {doc.kind === 'merge' && !reading && (
-          <span className="ml-2 hidden items-center gap-1.5 text-xs text-ink-muted @[44rem]:flex">
-            <MergeIcon width={14} height={14} /> Drag to reorder · colours show each page's source file
-          </span>
+    <div ref={ref} className={bar}>
+      <ViewSwitch view="pages" words={!gave('words')} />
+      <Divider />
+      <div role="toolbar" aria-label="Page tools" className="flex shrink-0 items-center gap-0.5">
+        <MenuButton
+          items={() => INSERT.map(([id, label]) => asItem(TOOLS[id], ctx, label))}
+          menuLabel="Insert"
+          aria-label="Insert pages"
+          tip={ctx.what ? `Insert pages after ${ctx.what}` : 'Insert pages at the end'}
+          className="h-8 px-2"
+        >
+          <PlusIcon className="size-icon-lg text-tool-arrange" />
+          {named && 'Insert'}
+          <ChevronDownIcon className="size-icon-sm -mr-0.5 text-ink-muted" />
+        </MenuButton>
+        {shown.map((id) => (
+          <PageTool key={id} t={TOOLS[id]} ctx={ctx} named={named} />
+        ))}
+        {hidden > 0 && (
+          <MenuButton items={() => PAGE_TOOLS.slice(-hidden).map((id) => asItem(TOOLS[id], ctx))} aria-label="More page tools" tip="More page tools" className="h-8 w-8 px-0">
+            <MoreIcon className="size-icon-lg" />
+          </MenuButton>
         )}
-
-        {reading && (
-          <>
-            <Divider />
-            {TOOLS.map((t) => (
-              <IconButton
-                key={t.tool}
-                label={`${t.label} (${keyLabel(t.key)})`}
-                pressed={tool === t.tool}
-                onClick={() => setTool(t.tool)}
-              >
-                {t.icon}
-              </IconButton>
-            ))}
-            <ShapeMenu />
-            <Divider />
-            <IconButton label={`Rulers and guides (${keyLabel('toggleRulers')})`} pressed={rulers} onClick={() => setRulers(!rulers)}>
-              <RulerIcon width={20} height={20} />
-            </IconButton>
-            {showColors && (
-              <>
-                <Divider />
-                <ColorPicker value={current} palette={tool === 'highlighter' ? 'highlight' : 'ink'} onChange={setInkColor} />
-                <ThicknessPicker tool={tool as StrokeTool} color={current} />
-              </>
-            )}
-            {tool === 'shape' && (
-              <>
-                <Divider />
-                <ColorPicker label="Outline colour" value={shapeStyle.color} palette="ink" onChange={(color) => setShapeStyle({ color })} />
-                <ThicknessPicker tool="shape" color={shapeStyle.color} />
-                <ColorPicker
-                  label="Fill colour"
-                  value={shapeStyle.fill}
-                  palette="fill"
-                  onChange={(fill) => setShapeStyle({ fill })}
-                  onNone={() => setShapeStyle({ fill: null })}
-                  trigger={<span className="h-5 w-5 rounded ring-1 ring-black/25" style={{ background: shapeStyle.fill ?? NO_COLOR }} />}
-                />
-              </>
-            )}
-          </>
-        )}
-
-        <div className="min-w-2 flex-1" />
-
-        {doc.pages.length > 0 && (
-          <IconButton label={`Find in this file (${keyLabel('find')})`} pressed={finding && reading} onClick={() => (finding && reading ? closeFind() : openFind())}>
-            <SearchIcon width={20} height={20} />
-          </IconButton>
-        )}
-        {reading ? <PageBox doc={doc} /> : <InsertMenu />}
+        <PageTool t={TOOLS.deletePages} ctx={ctx} named={named} className="ml-5" />
       </div>
+      {room}
+      <ThumbControls slider={!gave('slider')} fit={!gave('fit')} />
     </div>
   );
+}
+
+const READ_GIVE: Give[] = ['names', 'words', 'arrows', 'zoom', ...Array.from({ length: MARK_HIDEABLE }, () => 'hide' as const)];
+
+/** Read: marking tools with the chosen one's colour beside them, then the page and the zoom. */
+function ReadBar({ doc }: { doc: Doc }) {
+  const { ref, gave, hidden } = useGiving(READ_GIVE, `read ${String(doc.pages.length).length}`);
+  return (
+    <div ref={ref} className={bar}>
+      <ViewSwitch view="read" words={!gave('words')} />
+      <Divider />
+      <MarkTools named={!gave('names')} hidden={hidden} />
+      <ToolStyle />
+      {room}
+      <PageNav doc={doc} arrows={!gave('arrows')} />
+      <Divider />
+      <ZoomControls buttons={!gave('zoom')} />
+    </div>
+  );
+}
+
+/** The second bar: the view, then that view's own tools. */
+export function DocToolbar({ doc }: { doc: Doc }) {
+  return <div className="shrink-0 border-b border-line bg-panel">{doc.view === 'read' && doc.pages.length > 0 ? <ReadBar doc={doc} /> : <PagesBar />}</div>;
 }

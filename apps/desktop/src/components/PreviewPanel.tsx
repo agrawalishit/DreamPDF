@@ -1,15 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
-import { keyLabel } from '../lib/shortcuts';
-import { exportSelected } from '../actions';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
 import { getDocMeta, type DocMeta } from '../lib/thumbnails';
 import {
   PREVIEW_MAX,
   PREVIEW_MIN,
-  actionTargets,
-  describeTargets,
-  useActionTargets,
   useActiveDoc,
   useStore,
   type View,
@@ -20,14 +15,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CopyIcon,
-  CropIcon,
-  ImageDownIcon,
-  SparklesIcon,
-  ExtractIcon,
-  RotateLeftIcon,
-  RotateRightIcon,
-  TrashIcon,
   XIcon,
 } from './icons';
 import { Thumb } from './PageCard';
@@ -59,20 +46,6 @@ function Row({ label, children, middle }: { label: string; children: ReactNode; 
   );
 }
 
-function Action({ label, icon, onClick, tone, title }: { label: string; icon: ReactNode; onClick: () => void; tone: string; title: string }) {
-  return (
-    <button
-      type="button"
-      {...tip(title)}
-      onClick={onClick}
-      className="group flex min-w-0 flex-col items-center gap-1 rounded-lg bg-tile px-1 py-1.5 text-xs leading-tight text-ink-muted transition-[background-color,transform] duration-fast hover:bg-tile-hover hover:text-ink active:scale-[0.96]"
-    >
-      <span className={cx('transition-transform duration-mid group-hover:scale-110', tone)}>{icon}</span>
-      <span className="max-w-full truncate">{label}</span>
-    </button>
-  );
-}
-
 /** Square size that fits the element (for the preview image). */
 function useFitSize(ref: React.RefObject<HTMLElement | null>, max: number) {
   const [size, setSize] = useState(max);
@@ -90,14 +63,13 @@ function useFitSize(ref: React.RefObject<HTMLElement | null>, max: number) {
 
 /**
  * Right-hand panel in the pages view: a large preview of the selected page with a short
- * caption, page actions (same rule as everywhere: selection, else this page) and
- * collapsible file details. `width` follows the panel live while it's being resized.
+ * caption and collapsible file details (page actions are in the bar above). `width` follows the panel live while it's being resized.
  */
 export function PreviewPanel({ width }: { width: number }) {
   const doc = useActiveDoc();
   const selected = useStore((s) => s.selected);
   const sources = useStore((s) => s.sources);
-  const { select, setRevealId, rotate, remove, duplicate, setView, setPreviewOpen, setPreviewId } = useStore.getState();
+  const { select, setRevealId, setView, setPreviewOpen, setPreviewId } = useStore.getState();
   const pages = doc?.pages ?? [];
   const imageBox = useRef<HTMLDivElement>(null);
   const image = useFitSize(imageBox, width - 40);
@@ -123,8 +95,6 @@ export function PreviewPanel({ width }: { width: number }) {
     setPreviewId(page?.id ?? null);
   }, [page?.id, setPreviewId]);
   useEffect(() => () => setPreviewId(null), [setPreviewId]);
-  const targetState = useActionTargets();
-  const targetText = describeTargets(targetState);
 
   const fileSource = doc?.sourceId ? sources.get(doc.sourceId) : undefined;
   const [meta, setMeta] = useState<DocMeta>({});
@@ -158,7 +128,6 @@ export function PreviewPanel({ width }: { width: number }) {
     select(p.id, 'single');
     setRevealId(p.id);
   };
-  const targets = () => actionTargets(useStore.getState());
 
   const vis = info && page ? viewport(info, totalRotation(info, page.rotation)) : null;
   const paper = vis ? describePageSize(vis.width, vis.height) : null;
@@ -218,39 +187,11 @@ export function PreviewPanel({ width }: { width: number }) {
             <ChevronRightIcon width={16} height={16} />
           </IconButton>
           <div className="flex-1" />
-          <IconButton label={`Open in reader (${keyLabel('toggleView')})`} className="h-7 w-7" disabled={!page} onClick={() => setView('read', i)}>
+          <IconButton label="Read this page" shortcut="toggleView" className="h-7 w-7" disabled={!page} onClick={() => setView('read', i)}>
             <BookIcon width={16} height={16} />
           </IconButton>
         </div>
       </Card>
-
-      {page && (
-        <Card className="shrink-0">
-          <h3 className="flex items-baseline gap-1.5 px-3.5 pt-2.5 pb-2 text-xs font-semibold text-ink">
-            Actions <span className="truncate font-normal text-ink-muted">· {targetText}</span>
-          </h3>
-          <div className="grid grid-cols-3 gap-1.5 px-2.5 pb-2.5">
-            <Action label="Rotate left" title={`Rotate ${targetText} left (Shift+R)`} tone="text-tool-arrange" icon={<RotateLeftIcon width={20} height={20} />} onClick={() => rotate(targets(), -90)} />
-            <Action label="Rotate right" title={`Rotate ${targetText} right (${keyLabel('rotateRight')})`} tone="text-tool-arrange" icon={<RotateRightIcon width={20} height={20} />} onClick={() => rotate(targets(), 90)} />
-            <Action label="Delete" title={`Delete ${targetText} (${keyLabel('delete')})`} tone="text-tool-delete" icon={<TrashIcon width={20} height={20} />} onClick={() => remove(targets())} />
-            <Action
-              label="Extract"
-              title={`Save ${targetText} as a new PDF (${keyLabel('exportSelected')})`}
-              tone="text-tool-new-file"
-              icon={<ExtractIcon width={20} height={20} />}
-              onClick={() => {
-                if (!selected.size) select(page.id, 'single');
-                exportSelected();
-              }}
-            />
-            <Action label="Duplicate" title={`Duplicate ${targetText} (${keyLabel('duplicate')})`} tone="text-tool-arrange" icon={<CopyIcon width={20} height={20} />} onClick={() => duplicate(targets())} />
-            <Action label="Read" title={`Open this page in the reader (${keyLabel('toggleView')})`} tone="text-accent-500" icon={<BookIcon width={20} height={20} />} onClick={() => setView('read', i)} />
-            <Action label="Crop" title={`Crop or straighten ${targetText}`} tone="text-tool-look" icon={<CropIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('crop')} />
-            <Action label="Enhance" title={`Enhance ${targetText} for printing`} tone="text-tool-look" icon={<SparklesIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('enhance')} />
-            <Action label="As image" title={`Save ${targetText} as a PNG or JPG image`} tone="text-tool-new-file" icon={<ImageDownIcon width={20} height={20} />} onClick={() => useStore.getState().setDialog('toImages')} />
-          </div>
-        </Card>
-      )}
 
       <Card className="shrink-0">
         <button
