@@ -9,6 +9,7 @@ import { saveCompressed } from '../pageTools';
 import { useActiveDoc, useStore } from '../store';
 import { Compare } from './Compare';
 import { ChevronLeftIcon, ChevronRightIcon, CompressIcon, ZoomIcon } from './icons';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, cx } from './ui';
 
 type Preset = 'light' | 'balanced' | 'strong';
@@ -158,21 +159,18 @@ export function CompressDialog() {
       width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
-        <>
-          <p className="mr-auto self-center text-xs text-ink-faint">Your open file isn't changed. You save a smaller copy.</p>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!worthIt}
-            onClick={async () => {
+        <DialogButtons
+          note="Your open file isn't changed. You save a smaller copy."
+          onCancel={close}
+          main={{
+            label: 'Save compressed copy…',
+            icon: <CompressIcon className="size-icon-md" />,
+            disabled: !worthIt,
+            onClick: async () => {
               if (result && (await saveCompressed(doc, result.bytes, before0))) close();
-            }}
-          >
-            <CompressIcon width={15} height={15} /> Save compressed copy…
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="grid h-[calc(94vh-140px)] min-h-[420px] grid-cols-[minmax(240px,300px)_minmax(0,1fr)] gap-4 max-md:flex max-md:h-auto max-md:min-h-0 max-md:flex-col-reverse">

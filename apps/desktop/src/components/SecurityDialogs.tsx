@@ -4,7 +4,8 @@ import { lockOriginal, saveLockedCopy, saveUnlockedCopy, unlockOriginal } from '
 import { useActiveDoc, useStore } from '../store';
 import { CheckIcon, FolderIcon, LockIcon, UnlockIcon } from './icons';
 import { PasswordInput } from './PasswordPrompt';
-import { Button, Dialog, labelClass } from './ui';
+import { DialogButtons } from './parts/DialogButtons';
+import { Dialog, labelClass } from './ui';
 
 function Lead({ icon, tone, children }: { icon: ReactNode; tone: string; children: ReactNode }) {
   return (
@@ -66,34 +67,30 @@ export function LockDialog() {
       width="max-w-2xl"
       onClose={close}
       footer={
-        <>
-          {doc.path && (
-            <Button
-              variant="outline"
-              className="mr-auto"
-              disabled={!ready}
-              title="Add the password to the file itself (asks before replacing it)"
-              onClick={async () => {
-                close();
-                await lockOriginal(doc, opts);
-              }}
-            >
-              Lock this file
-            </Button>
-          )}
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!ready}
-            onClick={async () => {
+        <DialogButtons
+          start={
+            doc.path
+              ? {
+                  label: 'Lock this file',
+                  disabled: !ready,
+                  tip: 'Add the password to the file itself (asks before replacing it)',
+                  onClick: async () => {
+                    close();
+                    await lockOriginal(doc, opts);
+                  },
+                }
+              : undefined
+          }
+          onCancel={close}
+          main={{
+            label: 'Save locked copy…',
+            icon: <LockIcon className="size-icon-md" />,
+            disabled: !ready,
+            onClick: async () => {
               if (await saveLockedCopy(doc, opts)) close();
-            }}
-          >
-            <LockIcon width={15} height={15} /> Save locked copy…
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <Lead icon={<LockIcon width={18} height={18} />} tone="bg-accent-500/14 text-accent-600 dark:text-accent-300">
@@ -159,40 +156,33 @@ export function UnlockDialog() {
       onClose={close}
       footer={
         locked && doc ? (
-          <>
-            {doc.path && (
-              <Button
-                variant="outline"
-                className="mr-auto"
-                onClick={async () => {
-                  close();
-                  await unlockOriginal(doc);
-                }}
-              >
-                Unlock this file
-              </Button>
-            )}
-            <Button variant="outline" onClick={close}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              onClick={async () => {
+          <DialogButtons
+            start={
+              doc.path
+                ? {
+                    label: 'Unlock this file',
+                    onClick: async () => {
+                      close();
+                      await unlockOriginal(doc);
+                    },
+                  }
+                : undefined
+            }
+            onCancel={close}
+            main={{
+              label: 'Save unlocked copy…',
+              icon: <UnlockIcon className="size-icon-md" />,
+              onClick: async () => {
                 if (await saveUnlockedCopy(doc)) close();
-              }}
-            >
-              <UnlockIcon width={15} height={15} /> Save unlocked copy…
-            </Button>
-          </>
+              },
+            }}
+          />
         ) : (
-          <>
-            <Button variant="outline" onClick={close}>
-              Close
-            </Button>
-            <Button variant="primary" onClick={() => pickAndOpen()}>
-              <FolderIcon width={15} height={15} /> Open a protected PDF…
-            </Button>
-          </>
+          <DialogButtons
+            onCancel={close}
+            cancel="Close"
+            main={{ label: 'Open a protected PDF…', icon: <FolderIcon className="size-icon-md" />, onClick: () => pickAndOpen() }}
+          />
         )
       }
     >

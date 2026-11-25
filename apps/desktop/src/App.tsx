@@ -24,6 +24,8 @@ import { PageNumbersDialog } from './components/PageNumbersDialog';
 import { SplitDropPreview, SplitView } from './components/SplitView';
 import { WatermarkDialog } from './components/WatermarkDialog';
 import { PasswordPrompt } from './components/PasswordPrompt';
+import { QuestionWindow } from './components/parts/QuestionWindow';
+import { TooltipLayer } from './components/parts/Tooltip';
 import { LockDialog, UnlockDialog } from './components/SecurityDialogs';
 import { insertionIndexAt } from './components/pageDrag';
 import { ReadView } from './components/ReadView';
@@ -342,6 +344,8 @@ export function App() {
       <DragGhost />
       <BusyOverlay />
       <Toasts />
+      <QuestionWindow />
+      <TooltipLayer />
     </>
   );
 

@@ -11,6 +11,7 @@ import {
 import { useActiveDoc, useStore } from '../store';
 import { CheckIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from './icons';
 import { Thumb } from './PageCard';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, Segmented, cx, inputClass, labelClass } from './ui';
 
 interface Preset {
@@ -130,34 +131,29 @@ export function PageNumbersDialog() {
       width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
-        <>
-          {doc.numbers && (
-            <Button
-              variant="danger"
-              onClick={() => {
-                setDocNumbers(doc.id, null);
-                close();
-              }}
-            >
-              Remove numbers
-            </Button>
-          )}
-          <span className="mr-auto self-center pl-1 text-xs text-ink-muted">
-            Numbers {numbered} of {pages.length} page{pages.length === 1 ? '' : 's'} · stamped when you save, export or print
-          </span>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => {
+        <DialogButtons
+          start={
+            doc.numbers
+              ? {
+                  label: 'Remove numbers',
+                  danger: true,
+                  onClick: () => {
+                    setDocNumbers(doc.id, null);
+                    close();
+                  },
+                }
+              : undefined
+          }
+          note={`Numbers ${numbered} of ${pages.length} page${pages.length === 1 ? '' : 's'} · stamped when you save, export or print`}
+          onCancel={close}
+          main={{
+            label: doc.numbers ? 'Update numbers' : 'Add page numbers',
+            onClick: () => {
               setDocNumbers(doc.id, opts);
               close();
-            }}
-          >
-            {doc.numbers ? 'Update numbers' : 'Add page numbers'}
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="flex gap-6 max-md:flex-col-reverse">

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { create } from 'zustand';
 import { EyeIcon, EyeOffIcon, LockIcon } from './icons';
-import { Button, Dialog, IconButton, cx, inputClass, labelClass } from './ui';
+import { DialogButtons } from './parts/DialogButtons';
+import { Dialog, IconButton, cx, inputClass, labelClass } from './ui';
 
 interface Ask {
   name: string;
@@ -73,14 +74,11 @@ export function PasswordPrompt() {
       width="max-w-xl"
       onClose={() => finish(null)}
       footer={
-        <>
-          <Button variant="outline" onClick={() => finish(null)}>
-            Skip this file
-          </Button>
-          <Button variant="primary" disabled={!value} onClick={() => finish(value)}>
-            Open
-          </Button>
-        </>
+        <DialogButtons
+          onCancel={() => finish(null)}
+          cancel="Skip this file"
+          main={{ label: 'Open', disabled: !value, onClick: () => finish(value) }}
+        />
       }
     >
       <form

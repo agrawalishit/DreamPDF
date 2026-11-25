@@ -5,7 +5,8 @@ import { exportGroups, exportPages } from '../actions';
 import { stripExtension } from '../lib/sources';
 import { useActiveDoc, useStore } from '../store';
 import { PencilIcon } from './icons';
-import { Button, Dialog, IconButton, Segmented, cx, inputClass, labelClass } from './ui';
+import { DialogButtons } from './parts/DialogButtons';
+import { Dialog, IconButton, Segmented, cx, inputClass, labelClass } from './ui';
 
 type Mode = 'ranges' | 'every';
 
@@ -90,16 +91,16 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
       title={extract ? 'Extract pages' : 'Split into files'}
       onClose={close}
       footer={
-        <>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button variant="primary" disabled={extract ? extractCount === 0 : n === 0} onClick={save}>
-            {extract
+        <DialogButtons
+          onCancel={close}
+          main={{
+            label: extract
               ? `Save ${extractCount || ''} page${extractCount === 1 ? '' : 's'} as PDF`
-              : `Save ${n || ''} file${n === 1 ? '' : 's'}`}
-          </Button>
-        </>
+              : `Save ${n || ''} file${n === 1 ? '' : 's'}`,
+            disabled: extract ? extractCount === 0 : n === 0,
+            onClick: save,
+          }}
+        />
       }
     >
       {!extract && (
@@ -212,8 +213,10 @@ export function SplitDialog({ extract = false }: { extract?: boolean }) {
                     onFocus={(e) => e.target.select()}
                     onBlur={(e) => commitRename(i, e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === 'Enter') commitRename(i, (e.target as HTMLInputElement).value);
-                      else if (e.key === 'Escape') {
+                      if (e.key === 'Enter') {
+                        e.preventDefault(); // this name, not the whole dialog
+                        commitRename(i, (e.target as HTMLInputElement).value);
+                      } else if (e.key === 'Escape') {
                         e.stopPropagation();
                         setEditing(null);
                       }

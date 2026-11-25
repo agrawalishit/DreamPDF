@@ -16,6 +16,7 @@ import {
 } from '../lib/shortcuts';
 import { useStore } from '../store';
 import { PlusIcon, RotateLeftIcon, XIcon } from './icons';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, IconButton, Kbd, cx } from './ui';
 
 /** Mouse gestures: shown for reference, not changeable. */
@@ -108,20 +109,18 @@ export function ShortcutsDialog() {
       width="max-w-6xl"
       onClose={() => (capture ? setCapture(null) : setDialog(null))}
       footer={
-        <>
-          <Button
-            className="mr-auto"
-            disabled={!anyCustom}
-            onClick={async () => {
-              if (await confirmAction('Put every keyboard shortcut back to its default?', 'Reset all')) resetAllBindings();
-            }}
-          >
-            <RotateLeftIcon width={15} height={15} /> Reset all to defaults
-          </Button>
-          <Button variant="primary" onClick={() => setDialog(null)}>
-            Done
-          </Button>
-        </>
+        <DialogButtons
+          start={{
+            label: 'Reset all to defaults',
+            icon: <RotateLeftIcon className="size-icon-md" />,
+            disabled: !anyCustom,
+            why: 'Every shortcut is already at its default',
+            onClick: async () => {
+              if (await confirmAction('Put every keyboard shortcut back to its default?', 'Reset all', { danger: true })) resetAllBindings();
+            },
+          }}
+          main={{ label: 'Done', onClick: () => setDialog(null) }}
+        />
       }
     >
       <p className="mb-4 text-[13px] text-ink-muted">

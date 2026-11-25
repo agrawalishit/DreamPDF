@@ -1,3 +1,4 @@
+import { DialogButtons } from './parts/DialogButtons';
 import { undoHint } from './ui';
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { totalRotation, viewport } from '../lib/geometry';
@@ -217,27 +218,27 @@ export function CropDialog() {
       width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
-        <>
-          <p className="mr-auto self-center text-xs text-ink-faint">
-            {mode === 'crop'
+        <DialogButtons
+          note={
+            mode === 'crop'
               ? turn
                 ? `Lossless: text stays sharp and selectable. Corners the turn uncovers become white. ${undoHint()}`
                 : `Lossless: text stays sharp and selectable. ${undoHint()}`
-              : `The page becomes an image (its text can’t be selected). ${undoHint()}`}
-          </p>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          {mode === 'straighten' && index < pages.length - 1 && (
-            <Button variant="outline" onClick={() => apply(true)} title="Straighten this page and go to the next one">
-              Apply &amp; next page
-            </Button>
-          )}
-          <Button variant="primary" disabled={!img || (mode === 'crop' && ((isFull && !turn) || targets.length === 0))} onClick={() => apply(false)}>
-            {mode === 'crop' ? <CropIcon width={15} height={15} /> : <PerspectiveIcon width={15} height={15} />}
-            {mode === 'crop' ? (targets.length > 1 ? `Crop ${targets.length} pages` : 'Crop page') : 'Straighten page'}
-          </Button>
-        </>
+              : `The page becomes an image (its text can’t be selected). ${undoHint()}`
+          }
+          onCancel={close}
+          extra={
+            mode === 'straighten' && index < pages.length - 1
+              ? { label: 'Apply & next page', tip: 'Straighten this page and go to the next one', onClick: () => apply(true) }
+              : undefined
+          }
+          main={{
+            label: mode === 'crop' ? (targets.length > 1 ? `Crop ${targets.length} pages` : 'Crop page') : 'Straighten page',
+            icon: mode === 'crop' ? <CropIcon className="size-icon-md" /> : <PerspectiveIcon className="size-icon-md" />,
+            disabled: !img || (mode === 'crop' && ((isFull && !turn) || targets.length === 0)),
+            onClick: () => apply(false),
+          }}
+        />
       }
     >
       <div className="flex h-[calc(94vh-140px)] min-h-[440px] flex-col gap-3">

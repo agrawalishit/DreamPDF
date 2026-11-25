@@ -21,7 +21,8 @@ import { openFiles, startMerge } from '../actions';
 import { fileAccess } from '../lib/fileAccess';
 import { useStore, type Doc } from '../store';
 import { FileIcon, FolderIcon, GripIcon, MergeIcon } from './icons';
-import { Button, Dialog, cx } from './ui';
+import { DialogButtons } from './parts/DialogButtons';
+import { Dialog, cx } from './ui';
 
 interface Row {
   docId: string;
@@ -111,24 +112,23 @@ export function MergeDialog() {
       title="Merge PDFs"
       onClose={close}
       footer={
-        <>
-          <Button variant="outline" className="mr-auto" onClick={async () => openFiles(await fileAccess.pickFiles())}>
-            <FolderIcon width={16} height={16} /> {IS_PHONE ? 'Add from phone…' : 'Add from computer…'}
-          </Button>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={chosen.length === 0}
-            onClick={() => {
+        <DialogButtons
+          start={{
+            label: IS_PHONE ? 'Add from phone…' : 'Add from computer…',
+            icon: <FolderIcon className="size-icon-md" />,
+            onClick: async () => openFiles(await fileAccess.pickFiles()),
+          }}
+          onCancel={close}
+          main={{
+            label: `Merge ${chosen.length || ''} file${chosen.length === 1 ? '' : 's'}`,
+            icon: <MergeIcon className="size-icon-md" />,
+            disabled: chosen.length === 0,
+            onClick: () => {
               startMerge(chosen.map((r) => r.docId));
               close();
-            }}
-          >
-            <MergeIcon width={16} height={16} /> Merge {chosen.length || ''} file{chosen.length === 1 ? '' : 's'}
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <p className="mb-3 text-[13px] text-ink-muted">

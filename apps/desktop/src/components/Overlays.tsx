@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { IS_PHONE } from '../lib/phone';
 import { DEFAULT_APP_STEPS, neverPrompt, openDefaultAppsSettings, snoozePrompt, useDefaultAppPrompt } from '../lib/defaultApp';
 import { exportSelected, pickAndOpen } from '../actions';
 import { useOcrPending } from '../lib/ocr';
 import { keyLabel } from '../lib/shortcuts';
-import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useActiveDoc, useStore } from '../store';
+import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useActiveDoc, useStore, type Toast } from '../store';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
 import { usePageInfo } from './Annotations';
@@ -27,6 +27,9 @@ import {
   UploadIcon,
   XIcon,
 } from './icons';
+import { EASE_OUT, SPEED, reducedMotion } from './parts/motion';
+import { useLayer } from './parts/layers';
+import { useLeave } from './parts/useLeave';
 import { Button, IconButton, cx } from './ui';
 
 /** Floating bar shown while pages are selected. */
@@ -288,48 +291,106 @@ export function DefaultAppPrompt() {
   );
 }
 
+/** A message may come with a button ("Undo"). */
+type Message = Toast & { action?: { label: string; run(): void } };
+
+const MAX_MESSAGES = 3;
+
+/** One message in the corner. Errors stay until they are closed. */
+function MessageCard({ t }: { t: Message }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dismiss = useStore((s) => s.dismissToast);
+  useLeave(ref, 'rise');
+  return (
+    <div
+      ref={ref}
+      data-message={t.id}
+      role={t.kind === 'error' ? 'alert' : 'status'}
+      className="anim-rise pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line bg-elevated py-1.5 pr-1.5 pl-3 text-[13px] text-ink shadow-xl shadow-black/15"
+    >
+      <span className={cx('mt-2.5 size-2 shrink-0 rounded-full', t.kind === 'error' ? 'bg-bad' : t.kind === 'success' ? 'bg-good' : 'bg-accent-500')} />
+      <span className="min-w-0 flex-1 py-1 leading-5 wrap-anywhere">
+        {t.kind === 'error' && <span className="sr-only">Error: </span>}
+        {t.text}
+      </span>
+      {t.action && (
+        <Button
+          className="h-7 px-2 text-accent-700 dark:text-accent-300"
+          onClick={() => {
+            dismiss(t.id);
+            t.action!.run();
+          }}
+        >
+          {t.action.label}
+        </Button>
+      )}
+      <IconButton label="Close" className="h-7 w-7 text-ink-muted" onClick={() => dismiss(t.id)}>
+        <XIcon className="size-icon-sm" />
+      </IconButton>
+    </div>
+  );
+}
+
+/** Messages that stay slide to their new place when another one comes or goes. */
+function useSettle(ids: string) {
+  const list = useRef<HTMLDivElement>(null);
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const now = new Map<string, number>();
+    for (const el of list.current?.querySelectorAll<HTMLElement>('[data-message]') ?? []) {
+      const id = el.dataset.message!;
+      now.set(id, el.offsetTop + (list.current!.offsetTop ?? 0));
+      const was = tops.current.get(id);
+      const by = was === undefined ? 0 : was - now.get(id)!;
+      if (by && !reducedMotion()) el.animate([{ transform: `translateY(${by}px)` }, { transform: 'none' }], { duration: SPEED.mid, easing: EASE_OUT });
+    }
+    tops.current = now;
+  }, [ids]);
+  return list;
+}
+
+function Messages() {
+  const toasts = useStore((s) => s.toasts);
+  const dismiss = useStore((s) => s.dismissToast);
+  const shown = toasts.slice(-MAX_MESSAGES);
+  const more = toasts.length - shown.length;
+  const list = useSettle(shown.map((t) => t.id).join());
+  return (
+    <div ref={list} className="pointer-events-none fixed right-4 bottom-12 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+      {more > 0 && (
+        <div className="anim-fade pointer-events-auto flex items-center gap-1 self-end rounded-lg border border-line bg-elevated py-0.5 pr-0.5 pl-3 text-xs text-ink-muted shadow-xl shadow-black/15">
+          {more} more
+          <Button className="h-7 px-2 text-xs" onClick={() => toasts.forEach((t) => dismiss(t.id))}>
+            Close all
+          </Button>
+        </div>
+      )}
+      {shown.map((t) => (
+        <MessageCard key={t.id} t={t} />
+      ))}
+    </div>
+  );
+}
+
 export function Toasts() {
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
-  if (IS_PHONE) {
-    // A small pill above the bottom bar; a tap dismisses it.
-    return (
-      <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-2 px-6">
-        {toasts.map((t) => (
-          <button
-            key={t.id}
-            role={t.kind === 'error' ? 'alert' : 'status'}
-            onClick={() => dismiss(t.id)}
-            className={cx(
-              'anim-rise pointer-events-auto max-w-full rounded-full px-4 py-2.5 text-center text-sm font-medium shadow-xl shadow-black/30',
-              t.kind === 'error' ? 'bg-red-600 text-white' : 'bg-ink text-canvas',
-            )}
-          >
-            {t.text}
-          </button>
-        ))}
-      </div>
-    );
-  }
+  if (!IS_PHONE) return <Messages />;
+  // A small pill above the bottom bar; a tap dismisses it.
   return (
-    <div className="pointer-events-none fixed right-4 bottom-12 z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2">
+    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex flex-col items-center gap-2 px-6">
       {toasts.map((t) => (
-        <div
+        <button
           key={t.id}
           role={t.kind === 'error' ? 'alert' : 'status'}
-          className="anim-rise pointer-events-auto flex items-start gap-2.5 rounded-lg border border-line bg-elevated px-3 py-2.5 text-[13px] text-ink shadow-xl shadow-black/15"
+          onClick={() => dismiss(t.id)}
+          className={cx(
+            'anim-rise pointer-events-auto max-w-full rounded-full px-4 py-2.5 text-center text-sm font-medium shadow-xl shadow-black/30',
+            t.kind === 'error' ? 'bg-red-600 text-white' : 'bg-ink text-canvas',
+          )}
         >
-          <span
-            className={cx(
-              'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-              t.kind === 'error' ? 'bg-red-500' : t.kind === 'success' ? 'bg-emerald-500' : 'bg-accent-500',
-            )}
-          />
-          <span className="flex-1 break-words">{t.text}</span>
-          <button type="button" aria-label="Dismiss" onClick={() => dismiss(t.id)} className="mt-0.5 text-ink-faint hover:text-ink">
-            <XIcon width={14} height={14} />
-          </button>
-        </div>
+          {t.text}
+        </button>
       ))}
     </div>
   );
@@ -337,12 +398,19 @@ export function Toasts() {
 
 export function BusyOverlay() {
   const busy = useStore((s) => s.busy);
-  if (!busy) return null;
+  return busy ? <Busy text={busy} /> : null;
+}
+
+function Busy({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLeave(ref, 'fade', { key: 'busy' });
+  // Esc and Enter don't reach what is behind it.
+  useLayer(true, () => {}, ref);
   return (
-    <div className="anim-fade fixed inset-0 z-50 grid place-items-center bg-black/25">
-      <div className="anim-pop flex items-center gap-3 rounded-xl border border-line bg-elevated px-5 py-3.5 shadow-2xl">
-        <span className="h-5 w-5 animate-spin rounded-full border-2 border-accent-500 border-t-transparent" />
-        <span className="text-[13px] font-medium text-ink">{busy}</span>
+    <div ref={ref} role="status" tabIndex={-1} className="anim-fade fixed inset-0 z-50 grid place-items-center bg-black/25 outline-none">
+      <div data-leave="pop" className="anim-pop flex items-center gap-3 rounded-xl border border-line bg-elevated px-5 py-3.5 shadow-2xl">
+        <span aria-hidden className="spinner size-5" />
+        <span className="text-[13px] font-medium text-ink">{text}</span>
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import { usePageInfo } from './Annotations';
 import { ColorPicker } from './ColorPicker';
 import { FontMenu } from './MarkEditor';
 import { Thumb } from './PageCard';
+import { DialogButtons } from './parts/DialogButtons';
 import { Button, Dialog, cx, inputClass, labelClass } from './ui';
 
 function Range({
@@ -101,35 +102,31 @@ export function WatermarkDialog() {
       width="max-w-[min(94vw,1500px)]"
       onClose={close}
       footer={
-        <>
-          {doc.watermark && (
-            <Button
-              variant="danger"
-              onClick={() => {
-                setDocWatermark(doc.id, null);
-                close();
-              }}
-            >
-              Remove watermark
-            </Button>
-          )}
-          <span className="mr-auto self-center pl-1 text-xs text-ink-muted">
-            On all {doc.pages.length} page{doc.pages.length === 1 ? '' : 's'} · added when you save, export or print
-          </span>
-          <Button variant="outline" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            disabled={!text}
-            onClick={() => {
+        <DialogButtons
+          start={
+            doc.watermark
+              ? {
+                  label: 'Remove watermark',
+                  danger: true,
+                  onClick: () => {
+                    setDocWatermark(doc.id, null);
+                    close();
+                  },
+                }
+              : undefined
+          }
+          note={`On all ${doc.pages.length} page${doc.pages.length === 1 ? '' : 's'} · added when you save, export or print`}
+          onCancel={close}
+          main={{
+            label: doc.watermark ? 'Update watermark' : 'Add watermark',
+            disabled: !text,
+            why: 'Type the watermark’s text first',
+            onClick: () => {
               setDocWatermark(doc.id, { ...opts, text });
               close();
-            }}
-          >
-            {doc.watermark ? 'Update watermark' : 'Add watermark'}
-          </Button>
-        </>
+            },
+          }}
+        />
       }
     >
       <div className="flex gap-6 max-md:flex-col-reverse">
