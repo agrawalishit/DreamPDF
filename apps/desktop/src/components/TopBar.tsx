@@ -25,6 +25,7 @@ import {
   SidebarIcon,
   UndoIcon,
 } from './icons';
+import { openSettings } from '../lib/settingsNav';
 import { MenuButton } from './parts/Menu';
 import { tip } from './parts/tip';
 import { ToolsButton } from './ToolsMenu';
@@ -39,7 +40,7 @@ function LogoMenu({ doc }: { doc: Doc | undefined }) {
     'sep',
     { label: 'Settings', icon: <SettingsIcon className="size-icon-md" />, onSelect: () => setDialog('settings') },
     { label: 'Keyboard shortcuts', icon: <KeyboardIcon className="size-icon-md" />, shortcut: keyHint('shortcuts'), onSelect: () => setDialog('shortcuts') },
-    { label: 'About DreamPDF', icon: <InfoIcon className="size-icon-md" />, onSelect: () => setAbout(true) },
+    { label: 'About DreamPDF', icon: <InfoIcon className="size-icon-md" />, onSelect: () => openSettings('About') },
     ...(isTauri() ? (['sep', { label: 'Quit', icon: <PowerIcon className="size-icon-md" />, onSelect: quitApp }] as const) : []),
   ];
   return (
