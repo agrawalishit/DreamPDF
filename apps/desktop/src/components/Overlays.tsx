@@ -148,47 +148,6 @@ export function StatusBar() {
   );
 }
 
-export function EmptyState({ dragging }: { dragging: boolean }) {
-  const setDialog = useStore((s) => s.setDialog);
-  const quick = [
-    { label: 'Merge PDFs', icon: <MergeIcon width={16} height={16} />, run: () => setDialog('merge') },
-    { label: 'Images to PDF', icon: <ImageIcon width={16} height={16} />, run: () => setDialog('imagesToPdf') },
-    { label: 'Unlock a PDF', icon: <UnlockIcon width={16} height={16} />, run: () => setDialog('unlock') },
-  ];
-  return (
-    <div className="flex h-full flex-col items-center justify-center overflow-y-auto p-6">
-      <div
-        className={cx(
-          'anim-pop flex w-full max-w-lg flex-col items-center rounded-2xl border-2 border-dashed px-8 py-12 text-center transition-colors duration-slow',
-          dragging ? 'border-accent-500 bg-accent-500/8' : 'border-line-strong',
-        )}
-      >
-        <span className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-accent-500/12 text-accent-600 dark:bg-accent-400/15 dark:text-accent-300">
-          <UploadIcon width={26} height={26} />
-        </span>
-        <h1 className="text-lg font-semibold text-ink">{dragging ? 'Drop to open' : 'Open PDFs or images'}</h1>
-        <p className="mt-1.5 max-w-sm text-[13px] leading-relaxed text-ink-muted">
-          Each file opens in its own tab. Read, mark up, reorder, split and merge. Your files never leave this computer.
-        </p>
-        <Button variant="primary" className="mt-6 h-9 px-4" onClick={() => pickAndOpen()}>
-          <FolderIcon width={16} height={16} /> Choose files
-        </Button>
-        <p className="mt-3 text-xs text-ink-faint">PDF, PNG, JPG, WebP, GIF, BMP · drop them here or press {keyLabel('open')}</p>
-      </div>
-      <div className="mt-4 flex flex-wrap justify-center gap-2">
-        {quick.map((q) => (
-          <Button key={q.label} variant="outline" onClick={q.run}>
-            {q.icon} {q.label}
-          </Button>
-        ))}
-        <Button onClick={() => setDialog('shortcuts')}>
-          <KeyboardIcon width={16} height={16} /> Shortcuts <span className="text-ink-faint">{keyLabel('shortcuts')}</span>
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 export function DropOverlay() {
   return (
     <div className="anim-fade pointer-events-none absolute inset-2 z-30 grid place-items-center rounded-xl border-2 border-dashed border-accent-500 bg-accent-500/8">

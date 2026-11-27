@@ -39,6 +39,12 @@
         "1423"
       ],
       "port": 1423
+    },
+    {
+      "name": "desktop-web-home",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@dreampdf/desktop", "--", "--port", "1422"],
+      "port": 1422
     }
   ]
 }

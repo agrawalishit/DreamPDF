@@ -1,6 +1,7 @@
 mod bookmarks;
 mod recent;
 mod recent_list;
+mod recent_store;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -373,8 +374,13 @@ fn show_in_explorer(path: String, state: tauri::State<'_, FilesState>) -> Result
   if !state.lock().unwrap().allowed.contains(&p) {
     return Err("This file wasn't opened through DreamPDF.".into());
   }
+  reveal(&p)
+}
+
+/// Show a file in Explorer, selected.
+pub(crate) fn reveal(p: &Path) -> Result<(), String> {
   if !p.is_file() {
-    return Err(format!("{path} is no longer there."));
+    return Err(format!("{} is no longer there.", p.display()));
   }
   #[cfg(windows)]
   {
@@ -604,7 +610,6 @@ pub fn run() {
   builder
     .plugin(tauri_plugin_dialog::init())
     .manage(Mutex::new(files))
-    .manage(bookmarks::BookmarksState::default())
     .manage(recent::RecentsState::default())
     .invoke_handler(tauri::generate_handler![
       take_pending_files,
@@ -619,18 +624,18 @@ pub fn run() {
       write_file_unique,
       share_prepare,
       print_system,
-      bookmarks::bookmarks_list,
-      bookmarks::bookmark_add,
-      bookmarks::bookmark_remove,
-      bookmarks::bookmark_open,
-      bookmarks::bookmarks_folder,
       recent::recent_list,
+      recent::recent_pictures,
       recent::recent_put,
       recent::recent_remove,
       recent::recent_pin,
       recent::recent_clear,
       recent::recent_missing,
       recent::recent_open,
+      recent::recent_restore,
+      recent::recent_relink,
+      recent::recent_reveal,
+      recent::recent_show_copies,
       set_keep_running,
       set_titlebar,
       is_default_pdf_app,

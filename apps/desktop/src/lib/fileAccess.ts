@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { capped, readList, withEntry, type RecentFile } from './recentList';
+import { browserLink, capped, readList, relinked, restored, withEntry, type RecentFile } from './recentList';
 
 export interface PickedFile {
   name: string;
@@ -25,49 +25,42 @@ export interface OpenedFile {
   name: string;
 }
 
-/** A bookmarked file. DreamPDF keeps its own copy, so it survives restarts and a moved original. */
-export interface Bookmark {
-  /** Original location (the bookmark's identity). */
-  path: string;
-  name: string;
-  /** The original is still there. */
-  exists: boolean;
-  /** DreamPDF's own copy is there. */
-  saved: boolean;
-  /** Where that copy lives. */
-  stored: string;
-  size: number;
-}
-
-export interface Bookmarks {
-  list(): Promise<Bookmark[]>;
-  add(path: string): Promise<Bookmark[]>;
-  /** Removes the bookmark and DreamPDF's copy (never the original). */
-  remove(path: string): Promise<Bookmark[]>;
-  /** The file to open: the original if it still exists, else the saved copy. */
-  open(path: string): Promise<OpenedFile>;
-  showFolder(): Promise<void>;
-}
-
 /** The PC's recent files, kept across restarts (see lib/recent.ts, which is what screens use). */
 export interface Recents {
-  /** Newest first, with pictures. */
+  /** Newest first, without pictures (so it's quick). */
   list(): Promise<RecentFile[]>;
+  /** The pictures, by link. */
+  pictures(): Promise<Record<string, string>>;
   /**
    * Add or update entries, by link. Pins are left as they are, and an entry without a `thumb`
    * keeps the one it had ('' removes it). Only files the user opened are accepted.
    * `bytes` are the (single) entry's file, for the browser, which can't read it again.
    */
   put(entries: RecentFile[], bytes?: Uint8Array): Promise<void>;
-  /** Forget a file (the file itself isn't touched). */
-  remove(link: string): Promise<void>;
-  pin(link: string, pinned: boolean): Promise<void>;
+  /**
+   * Forget a file (the file itself isn't touched) and DreamPDF's copy of it. False, with nothing
+   * done, if that copy is all that's left of the file: `force` deletes it all the same.
+   */
+  remove(link: string, force?: boolean): Promise<boolean>;
+  /**
+   * Pin a file, keeping a copy (`stored`; none if it couldn't be made), or unpin it and delete
+   * the copy. `done` is false if that is all that's left of the file, unless `force`.
+   */
+  pin(link: string, pinned: boolean, force?: boolean): Promise<{ done: boolean; stored?: string | null }>;
   /** Forget all but pinned files. */
   clear(): Promise<void>;
-  /** The links whose files aren't there any more. */
-  missing(): Promise<string[]>;
-  /** Read a file on the list again; null if it's gone. */
+  /** Put back what was just removed or cleared. */
+  restore(links: string[]): Promise<void>;
+  /** A missing file was found again: its entry goes on there. */
+  relink(link: string, file: PickedFile): Promise<void>;
+  /** The links whose files aren't there any more, and those of which only DreamPDF's copy is. */
+  missing(): Promise<{ gone: string[]; copyOnly: string[] }>;
+  /** Read a file on the list again (or DreamPDF's copy); null if it's gone. */
   open(link: string): Promise<PickedFile | null>;
+  /** Show a file on the list in the system's file manager. */
+  reveal?(link: string): Promise<void>;
+  /** Show the copies of pinned files there. */
+  showCopies?(): Promise<void>;
 }
 
 /**
@@ -82,12 +75,10 @@ export interface FileAccess {
   saveMany(files: OutputFile[]): Promise<{ where: string; paths: (string | undefined)[] } | null>;
   /** Replace a file the user opened/saved earlier. */
   overwrite?(path: string, bytes: Uint8Array): Promise<string>;
-  /** Files the app was opened with (or handed by a second launch) and not loaded yet. */
-  launchFiles(): Promise<PickedFile[]>;
+  /** Files the app was opened with (or handed by a second launch) and not loaded yet: read them with `readOpened`. */
+  launchFiles(): Promise<OpenedFile[]>;
   /** Read files dropped from Explorer (desktop) by path. */
   readOpened(files: OpenedFile[]): Promise<PickedFile[]>;
-  /** Only where files have stable paths (desktop). */
-  bookmarks?: Bookmarks;
   /** Recent files that can be opened again after a restart (PC; the phone keeps links itself). */
   recents?: Recents;
   /** Show a file in the system's file manager, selected. */
@@ -194,9 +185,7 @@ const tauriFileAccess: FileAccess = {
     return invoke<string>('write_file', await payload(bytes), { headers: { 'x-path': encodeURIComponent(path) } });
   },
 
-  async launchFiles() {
-    return readOpened(await invoke<OpenedFile[]>('take_pending_files'));
-  },
+  launchFiles: () => invoke<OpenedFile[]>('take_pending_files'),
 
   readOpened,
 
@@ -209,21 +198,18 @@ const tauriFileAccess: FileAccess = {
       }
     : undefined,
 
-  bookmarks: {
-    list: () => invoke<Bookmark[]>('bookmarks_list'),
-    add: (path) => invoke<Bookmark[]>('bookmark_add', { path }),
-    remove: (path) => invoke<Bookmark[]>('bookmark_remove', { path }),
-    open: (path) => invoke<OpenedFile>('bookmark_open', { path }),
-    showFolder: () => invoke('bookmarks_folder'),
-  },
-
   recents: {
     list: () => invoke<RecentFile[]>('recent_list'),
     put: (entries) => invoke('recent_put', { entries }),
-    remove: (link) => invoke('recent_remove', { link }),
-    pin: (link, pinned) => invoke('recent_pin', { link, pinned }),
+    pictures: () => invoke<Record<string, string>>('recent_pictures'),
+    remove: (link, force = false) => invoke<boolean>('recent_remove', { link, force }),
+    pin: (link, pinned, force = false) => invoke('recent_pin', { link, pinned, force }),
     clear: () => invoke('recent_clear'),
-    missing: () => invoke<string[]>('recent_missing'),
+    restore: (links) => invoke('recent_restore', { links }),
+    relink: (link, file) => invoke('recent_relink', { link, to: file.path }),
+    missing: () => invoke('recent_missing'),
+    reveal: (link) => invoke('recent_reveal', { link }),
+    showCopies: () => invoke('recent_show_copies'),
     async open(link) {
       const file = await invoke<OpenedFile | null>('recent_open', { link });
       return file && (await readOpened([file]))[0]!;
@@ -254,34 +240,50 @@ async function byteStore<T>(mode: IDBTransactionMode, work: (s: IDBObjectStore) 
   }
 }
 
+const browserList = () => readList(localStorage.getItem(RECENT_KEY));
+const saveBrowserList = (files: RecentFile[]) => localStorage.setItem(RECENT_KEY, JSON.stringify(files));
+let browserRemoved: RecentFile[] = [];
+
 const browserRecents: Recents = {
-  list: async () => readList(localStorage.getItem(RECENT_KEY)),
+  list: async () => browserList().map(({ thumb: _, ...f }) => f),
+  pictures: async () => Object.fromEntries(browserList().flatMap((f) => (f.thumb ? [[f.link, f.thumb]] : []))),
   async put(entries, bytes) {
-    let files = readList(localStorage.getItem(RECENT_KEY));
+    let files = browserList();
     for (const e of entries) {
       const old = files.find((f) => f.link === e.link);
       const next = { ...e, thumb: e.thumb ?? old?.thumb, pinned: old?.pinned };
       files = old && old.at === e.at ? files.map((f) => (f === old ? next : f)) : withEntry(files, next, () => false);
     }
-    localStorage.setItem(RECENT_KEY, JSON.stringify(files));
+    saveBrowserList(files);
     if (bytes && entries[0]) await byteStore('readwrite', (s) => s.put(bytes, entries[0]!.link));
   },
   async remove(link) {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(readList(localStorage.getItem(RECENT_KEY)).filter((f) => f.link !== link)));
-    await byteStore('readwrite', (s) => s.delete(link));
+    browserRemoved = browserList().filter((f) => f.link === link);
+    saveBrowserList(browserList().filter((f) => f.link !== link));
+    return true;
   },
   async pin(link, pinned) {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(capped(readList(localStorage.getItem(RECENT_KEY)).map((f) => (f.link === link ? { ...f, pinned } : f)))));
+    saveBrowserList(capped(browserList().map((f) => (f.link === link ? { ...f, pinned } : f))));
+    return { done: true };
   },
   async clear() {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(readList(localStorage.getItem(RECENT_KEY)).filter((f) => f.pinned)));
+    browserRemoved = browserList().filter((f) => !f.pinned);
+    saveBrowserList(browserList().filter((f) => f.pinned));
+  },
+  async restore(links) {
+    saveBrowserList(restored(browserList(), browserRemoved.filter((f) => links.includes(f.link))));
+  },
+  async relink(link, file) {
+    const to = browserLink(file.name, file.bytes.length);
+    saveBrowserList(relinked(browserList(), link, to, file.name));
+    await byteStore('readwrite', (s) => s.put(file.bytes, to));
   },
   async missing() {
     const have = await byteStore('readonly', (s) => s.getAllKeys());
-    return readList(localStorage.getItem(RECENT_KEY)).map((f) => f.link).filter((l) => !have.includes(l));
+    return { gone: browserList().map((f) => f.link).filter((l) => !have.includes(l)), copyOnly: [] };
   },
   async open(link) {
-    const name = readList(localStorage.getItem(RECENT_KEY)).find((f) => f.link === link)?.name;
+    const name = browserList().find((f) => f.link === link)?.name;
     const bytes = name && (await byteStore<Uint8Array | undefined>('readonly', (s) => s.get(link)));
     return name && bytes ? { name, bytes } : null;
   },

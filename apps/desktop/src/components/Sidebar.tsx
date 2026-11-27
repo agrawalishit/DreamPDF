@@ -1,18 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useCallback, useRef, useState, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { closeFiles, loadBookmarks, openBookmark, pickAndOpen, toggleBookmark } from '../actions';
-import { fileAccess, type Bookmark } from '../lib/fileAccess';
-import { dirName, formatBytes } from '../lib/format';
+import { closeFiles, pickAndOpen, togglePin } from '../actions';
+import { fileAccess } from '../lib/fileAccess';
+import { linkOf, useRecent } from '../lib/recent';
+import { formatBytes } from '../lib/format';
 import { keyHint } from '../lib/shortcuts';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
 import { canSplitWith, splitSideAt } from './SplitView';
-import { BookmarkIcon, ColumnsIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
+import { ColumnsIcon, FileIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PinIcon, PlusIcon, XIcon } from './icons';
 import { EASE_OUT, SPEED } from './parts/motion';
 import { Thumb } from './PageCard';
-import { Button, IconButton, MenuList, MiddleTruncate, Segmented, cx, useDismiss, type MenuItem } from './ui';
+import { Button, IconButton, MenuList, MiddleTruncate, cx, useDismiss, type MenuItem } from './ui';
 import { tip } from './parts/tip';
 
 /** Dragging the edge narrower than this collapses the panel (like ChatGPT / Claude). */
@@ -26,6 +27,8 @@ const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 const closeDoc = (doc: Doc) => closeFiles([doc.id]);
 
 function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
+  // At Home no file is the one being worked on.
+  active = useStore((s) => s.place === 'file') && active;
   const activate = useStore((s) => s.activate);
   const split = useStore((s) => !!s.split);
   const side = useStore((s) => (s.split?.left === doc.id ? 'left' : s.split?.right === doc.id ? 'right' : null));
@@ -34,11 +37,12 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   const source = useStore((s) => (first ? s.sources.get(first.sourceId) : undefined));
   const color = useStore((s) => (doc.kind === 'merge' ? null : first ? s.colors[first.sourceId] : null));
   const size = useStore((s) => (doc.sourceId ? s.sources.get(doc.sourceId)?.bytes.length : undefined));
-  const bookmarked = useStore((s) => !!doc.path && s.bookmarks.some((b) => b.path === doc.path || b.stored === doc.path));
+  // Pinning goes by the Recent list's entry for the file (files with a place on disk).
+  const link = useRecent((r) => (doc.path && r.files.some((f) => f.link === doc.path || f.stored === doc.path) ? linkOf(doc) : undefined));
+  const pinned = useRecent((r) => !!link && r.files.some((f) => f.link === link && f.pinned));
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuRef = useDismiss(menu !== null, closeMenu);
-  const canBookmark = !!doc.path && !!fileAccess.bookmarks;
   const n = doc.pages.length;
   // Drag a tab to reorder (after a few pixels, so clicks still just open it).
   const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -48,12 +52,12 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
 
   const store = useStore.getState();
   const menuItems: (MenuItem | 'sep')[] = [
-    ...(canBookmark
+    ...(link
       ? [
           {
-            label: bookmarked ? 'Remove bookmark' : 'Bookmark this file',
-            icon: <BookmarkIcon width={16} height={16} className="text-status" />,
-            onSelect: () => toggleBookmark(doc.path!),
+            label: pinned ? 'Unpin from Home' : 'Pin to Home',
+            icon: <PinIcon className="size-icon-md text-status" />,
+            onSelect: () => void togglePin(link),
           },
           'sep' as const,
         ]
@@ -148,15 +152,7 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
             {doc.protection && (
               <LockIcon width={14} height={14} className="shrink-0 text-tool-secure" aria-label="Password-protected" />
             )}
-            {bookmarked && (
-              <BookmarkIcon
-                width={14}
-                height={14}
-                fill="currentColor"
-                className="shrink-0 text-status"
-                aria-label="Bookmarked"
-              />
-            )}
+            {pinned && <PinIcon fill="currentColor" className="size-icon-sm shrink-0 text-status" aria-label="Pinned to Home" />}
           </span>
           <span className="mt-0.5 flex items-center gap-1 overflow-hidden text-xs whitespace-nowrap text-ink-faint">
             {n} page{n === 1 ? '' : 's'}
@@ -214,96 +210,13 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   );
 }
 
-function BookmarkRow({ b }: { b: Bookmark }) {
-  const isOpen = useStore((s) => s.docs.some((d) => d.path === b.path || d.path === b.stored));
-  const available = b.exists || b.saved;
-  const status = !available
-    ? 'File not found'
-    : b.exists
-      ? `${isOpen ? 'Open · ' : ''}${formatBytes(b.size)} · ${dirName(b.path)}`
-      : `${isOpen ? 'Open · ' : ''}Original moved or deleted · using saved copy`;
-  return (
-    <li>
-      <div
-        role="button"
-        tabIndex={0}
-        {...tip(available ? `${b.path}\nSaved copy: ${b.stored}` : `Missing: ${b.path}`)}
-        onClick={() => available && openBookmark(b.path)}
-        onKeyDown={(e) => e.key === 'Enter' && available && openBookmark(b.path)}
-        className={cx(
-          'group relative flex cursor-default items-center gap-2.5 rounded-lg py-1.5 pr-2 pl-2.5 transition-colors duration-fast',
-          available ? 'hover:bg-hover' : 'opacity-55',
-        )}
-      >
-        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-status/14 text-status">
-          <BookmarkIcon width={16} height={16} fill="currentColor" />
-        </span>
-        <span className="min-w-0 flex-1 leading-tight transition-[padding] duration-fast group-focus-within:pr-7 group-hover:pr-7">
-          <MiddleTruncate text={b.name} className="text-[13px] text-ink" />
-          <span className={cx('mt-0.5 block truncate text-xs', b.exists ? 'text-ink-faint' : 'text-status')}>
-            {status}
-          </span>
-        </span>
-        <IconButton
-          label="Remove bookmark"
-          className="absolute top-1/2 right-1 h-6 w-6 -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleBookmark(b.path);
-          }}
-        >
-          <XIcon width={14} height={14} />
-        </IconButton>
-      </div>
-    </li>
-  );
-}
-
-function Bookmarks() {
-  const list = useStore((s) => s.bookmarks);
-  const bm = fileAccess.bookmarks;
-  if (!bm) {
-    return <p className="px-4 py-6 text-center text-xs text-ink-faint">Bookmarks are available in the desktop app.</p>;
-  }
-  if (list.length === 0) {
-    return (
-      <div className="px-5 py-8 text-center">
-        <span className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-xl bg-status/14 text-status">
-          <BookmarkIcon width={20} height={20} />
-        </span>
-        <p className="text-[13px] font-medium text-ink">No bookmarks yet</p>
-        <p className="mt-1 text-xs leading-relaxed text-ink-faint">
-          Right-click a file in Files (or use its ⋯ button) and choose Bookmark. DreamPDF keeps a copy, so it opens with one
-          click even after a restart or if the original is moved.
-        </p>
-      </div>
-    );
-  }
-  return (
-    <>
-      <ul className="space-y-0.5 px-1.5">
-        {list.map((b) => (
-          <BookmarkRow key={b.path} b={b} />
-        ))}
-      </ul>
-      <div className="px-2 pt-2">
-        <Button className="h-7 w-full text-xs text-ink-muted" onClick={() => bm.showFolder().catch((e) => useStore.getState().toast('error', String(e)))}>
-          <FolderIcon width={14} height={14} /> Show saved copies
-        </Button>
-      </div>
-    </>
-  );
-}
-
-/** Open documents (one tab each) and bookmarks. Resizable; drag the edge far left to collapse. */
+/** Open documents, one tab each. Resizable; drag the edge far left to collapse. */
 export function Sidebar() {
   const docs = useStore((s) => s.docs);
   const activeId = useStore((s) => s.activeId);
   const open = useStore((s) => s.sidebarOpen);
   const width = useStore((s) => s.sidebarWidth);
-  const tab = useStore((s) => s.sidebarTab);
-  const bookmarkCount = useStore((s) => s.bookmarks.length);
-  const { setSidebarWidth, setSidebarOpen, setSidebarTab } = useStore.getState();
+  const { setSidebarWidth, setSidebarOpen } = useStore.getState();
   // Width while resizing. Kept in a ref too: pointer events can outpace re-renders.
   const [live, setLiveState] = useState<number | null>(null);
   const liveRef = useRef<number | null>(null);
@@ -340,10 +253,6 @@ export function Sidebar() {
     // Dropped on a tab below: land after it; above: before it.
     useStore.getState().moveDoc(String(e.active.id), to > from ? (all[to + 1]?.id ?? null) : String(over));
   };
-
-  useEffect(() => {
-    loadBookmarks();
-  }, []);
 
   const onHandleDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -391,7 +300,7 @@ export function Sidebar() {
 
   return (
     <aside
-      aria-label="Files and bookmarks"
+      aria-label="Open files"
       aria-hidden={shown === 0}
       className={cx('relative shrink-0 overflow-hidden', !resizing && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
       style={{ width: shown === 0 ? 0 : shown + GAP }}
@@ -401,55 +310,20 @@ export function Sidebar() {
         className="@container flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card"
         style={{ width: Math.max(shown, SIDEBAR_MIN) }}
       >
-        <div className="shrink-0 p-2 pb-1">
-          <Segmented
-            value={tab}
-            onChange={setSidebarTab}
-            options={[
-              {
-                value: 'files',
-                label: (
-                  <span className="flex min-w-0 items-center gap-1.5" {...tip('Files')}>
-                    <FilesIcon width={14} height={14} className="shrink-0" />
-                    <span className="truncate">Files</span>
-                  </span>
-                ),
-              },
-              {
-                value: 'bookmarks',
-                label: (
-                  <span className="flex min-w-0 items-center gap-1.5" {...tip('Bookmarks')}>
-                    <BookmarkIcon width={14} height={14} className="shrink-0" />
-                    <span className="truncate @max-[12.5rem]:hidden">Bookmarks</span>
-                    {bookmarkCount > 0 && <span className="shrink-0 text-xs text-ink-faint tabular-nums">{bookmarkCount}</span>}
-                  </span>
-                ),
-              },
-            ]}
-          />
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-          {tab === 'files' ? (
-            <div key="files" className="anim-fade">
-              <div className="px-2 pt-1 pb-1.5">
-                <Button
-                  variant="outline"
-                  className="h-9 w-full ring-accent-500/50 text-accent-700 hover:bg-accent-500/10 dark:text-accent-300"
-                  onClick={() => pickAndOpen()}
-                  tip="Open PDFs or images (Ctrl+O)"
-                >
-                  <PlusIcon width={16} height={16} /> Add files
-                </Button>
-              </div>
-              {files.length > 0 && section('Files', files)}
-              {merges.length > 0 && section('Merged', merges)}
-              {docs.length === 0 && <p className="px-4 py-4 text-center text-xs text-ink-faint">No open files.</p>}
-            </div>
-          ) : (
-            <div key="bookmarks" className="anim-fade pt-1">
-              <Bookmarks />
-            </div>
-          )}
+        <div className="min-h-0 flex-1 overflow-y-auto pt-1 pb-2">
+          <div className="px-2 pt-1 pb-1.5">
+            <Button
+              variant="outline"
+              className="h-9 w-full ring-accent-500/50 text-accent-700 hover:bg-accent-500/10 dark:text-accent-300"
+              onClick={() => pickAndOpen()}
+              tip="Open PDFs or images"
+              shortcut="open"
+            >
+              <PlusIcon className="size-icon-md" /> Add files
+            </Button>
+          </div>
+          {files.length > 0 && section('Files', files)}
+          {merges.length > 0 && section('Merged', merges)}
         </div>
       </div>
       {/* Stays mounted while resizing, even when previewing the collapse, so the release lands. */}

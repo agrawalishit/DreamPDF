@@ -41,9 +41,12 @@ pub struct Recent {
   pub at: f64,
   #[serde(default)]
   pub pinned: bool,
-  /// DreamPDF's own copy, opened if the original is gone (bookmarks, once they become pins).
+  /// DreamPDF's own copy (of a pinned file), opened if the original is gone.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub stored: Option<String>,
+  /// It has a password, so no picture of it is kept.
+  #[serde(default)]
+  pub locked: bool,
   /// First page, small, as a data URL. Kept in a file of its own, so noting a page doesn't
   /// rewrite every picture.
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -110,6 +113,82 @@ pub fn pin(list: &mut Vec<Recent>, link: &str, pinned: bool) {
     e.pinned = pinned;
   }
   cap(list);
+}
+
+/// Put an entry that was removed back where it was: the list is newest first.
+pub fn restore(list: &mut Vec<Recent>, entry: Recent) {
+  if list.iter().any(|e| same(&e.link, &entry.link)) {
+    return;
+  }
+  let at = list.iter().position(|e| e.at < entry.at).unwrap_or(list.len());
+  list.insert(at, entry);
+}
+
+/// A file was found again somewhere else: its entry goes on there. If the list already has that
+/// place, the two become one; the copy that isn't needed any more is returned.
+pub fn relink(list: &mut Vec<Recent>, from: &str, to: &str, name: &str) -> Option<String> {
+  if !list.iter().any(|e| same(&e.link, from)) {
+    return None;
+  }
+  let other = list.iter().position(|e| same(&e.link, to) && !same(&e.link, from)).map(|i| list.remove(i));
+  let e = list.iter_mut().find(|e| same(&e.link, from))?;
+  e.link = to.to_owned();
+  e.name = name.to_owned();
+  let o = other?;
+  e.pinned |= o.pinned;
+  if e.stored.is_some() {
+    return o.stored;
+  }
+  e.stored = o.stored;
+  None
+}
+
+// ---- bookmarks, which became pins -----------------------------------------------------
+
+/// A bookmark as it was kept before pins.
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+pub struct Bookmark {
+  pub original: String,
+  /// DreamPDF's copy. The oldest format had only paths, and no copies.
+  #[serde(default)]
+  pub stored: Option<String>,
+}
+
+/// `bookmarks.json`, in either of its formats. `None` if it can't be read.
+pub fn read_bookmarks(raw: &[u8]) -> Option<Vec<Bookmark>> {
+  let bytes = raw.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(raw);
+  serde_json::from_slice::<Vec<Bookmark>>(bytes).ok().or_else(|| {
+    let paths: Vec<String> = serde_json::from_slice(bytes).ok()?;
+    Some(paths.into_iter().map(|original| Bookmark { original, stored: None }).collect())
+  })
+}
+
+/// Make pins of bookmarks. Doing it again changes nothing.
+pub fn adopt(list: &mut Vec<Recent>, bookmarks: Vec<Bookmark>, size_of: impl Fn(&Bookmark) -> Option<u64>) {
+  let name_of = |path: &str| path.rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+  for b in bookmarks {
+    if let Some(e) = list.iter_mut().find(|e| same(&e.link, &b.original)) {
+      e.pinned = true;
+      e.stored = e.stored.take().or(b.stored);
+      continue;
+    }
+    // Never opened since DreamPDF keeps a list: no page or time to go by yet (`pages` 0).
+    list.push(Recent {
+      name: name_of(&b.original),
+      size: size_of(&b),
+      pinned: true,
+      pages: 0,
+      page: 0,
+      place: None,
+      zoom: 1.0,
+      fit: None,
+      at: 0.0,
+      locked: false,
+      thumb: None,
+      stored: b.stored,
+      link: b.original,
+    });
+  }
 }
 
 #[cfg(test)]
@@ -199,5 +278,74 @@ mod tests {
     .unwrap();
     assert_eq!(e.place.unwrap().fit_page, Some(0));
     assert_eq!(e.at, 1795614560921.0);
+  }
+
+  fn links(list: &[Recent]) -> Vec<&str> {
+    list.iter().map(|e| e.link.as_str()).collect()
+  }
+
+  #[test]
+  fn bookmarks_are_read_in_both_formats() {
+    let new = read_bookmarks(br#"[{"original":"C:\\a.pdf","stored":"C:\\copies\\a.pdf"}]"#).unwrap();
+    assert_eq!(new[0].stored.as_deref(), Some("C:\\copies\\a.pdf"));
+    let old = read_bookmarks(b"\xEF\xBB\xBF[\"C:\\\\a.pdf\"]").unwrap();
+    assert_eq!(old, vec![Bookmark { original: "C:\\a.pdf".into(), stored: None }]);
+    assert!(read_bookmarks(b"oops").is_none());
+    assert_eq!(read_bookmarks(b"[]"), Some(vec![]));
+  }
+
+  #[test]
+  fn bookmarks_become_pins_once_and_again_without_harm() {
+    let mut list = vec![];
+    put(&mut list, entry("C:\\Read.pdf", 5.0));
+    list[0].page = 3;
+    let marks = || {
+      vec![
+        Bookmark { original: "C:\\Read.pdf".into(), stored: Some("C:\\copies\\Read.pdf".into()) },
+        Bookmark { original: "C:\\x\\never.pdf".into(), stored: Some("C:\\copies\\never (2).pdf".into()) },
+        Bookmark { original: "C:\\x\\plain.pdf".into(), stored: None },
+      ]
+    };
+    adopt(&mut list, marks(), |_| Some(9));
+    let once = list.clone();
+    adopt(&mut list, marks(), |_| Some(9));
+    assert_eq!(list, once);
+    assert_eq!(links(&list), ["C:\\Read.pdf", "C:\\x\\never.pdf", "C:\\x\\plain.pdf"]);
+    assert_eq!((list[0].page, list[0].stored.as_deref()), (3, Some("C:\\copies\\Read.pdf")));
+    assert_eq!((list[1].name.as_str(), list[1].size, list[1].pages), ("never.pdf", Some(9), 0));
+    assert!(list.iter().all(|e| e.pinned));
+  }
+
+  #[test]
+  fn a_pin_keeps_the_copy_it_already_has() {
+    let mut list = vec![entry("C:\\a.pdf", 1.0)];
+    list[0].stored = Some("C:\\copies\\newer.pdf".into());
+    adopt(&mut list, vec![Bookmark { original: "C:\\a.pdf".into(), stored: Some("C:\\copies\\a.pdf".into()) }], |_| None);
+    assert_eq!(list[0].stored.as_deref(), Some("C:\\copies\\newer.pdf"));
+  }
+
+  #[test]
+  fn what_was_removed_goes_back_where_it_was() {
+    let mut list = vec![entry("c", 3.0), entry("a", 1.0)];
+    restore(&mut list, entry("b", 2.0));
+    restore(&mut list, entry("b", 9.0));
+    restore(&mut list, entry("z", 0.0));
+    assert_eq!(links(&list), ["c", "b", "a", "z"]);
+  }
+
+  #[test]
+  fn a_found_file_keeps_its_page_and_its_pin() {
+    let mut list = vec![entry("C:\\new\\a.pdf", 9.0), entry("C:\\old\\a.pdf", 1.0)];
+    list[1].page = 4;
+    list[1].pinned = true;
+    list[1].stored = Some("copy".into());
+    list[0].stored = Some("spare".into());
+    assert_eq!(relink(&mut list, "C:\\old\\a.pdf", "C:\\new\\a.pdf", "a.pdf").as_deref(), Some("spare"));
+    assert_eq!(links(&list), ["C:\\new\\a.pdf"]);
+    assert_eq!((list[0].page, list[0].pinned), (4, true));
+    assert_eq!(list[0].stored.as_deref(), Some("copy"));
+    // Not on the list: nothing changes.
+    assert_eq!(relink(&mut list, "C:\\nowhere.pdf", "C:\\new\\a.pdf", "a.pdf"), None);
+    assert_eq!(list.len(), 1);
   }
 }

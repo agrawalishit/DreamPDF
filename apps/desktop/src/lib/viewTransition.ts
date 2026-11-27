@@ -5,7 +5,7 @@
 
 import { EASE_OUT, SPEED, reducedMotion } from '../components/parts/motion';
 
-type Pending = { to: 'read'; rect: DOMRect } | { to: 'pages'; pageId: string };
+type Pending = { to: 'read'; rect: DOMRect } | { to: 'open'; rect: DOMRect } | { to: 'pages'; pageId: string };
 
 let pending: Pending | null = null;
 
@@ -37,6 +37,15 @@ export function noteTransition(to: 'pages' | 'read', pageId: string): void {
   }
 }
 
+/** A file is being opened from its picture on Home: it grows out of that, in whichever view it opens. */
+export function noteOpening(rect: DOMRect): void {
+  pending = { to: 'open', rect };
+}
+/** It didn't open after all. */
+export function dropOpening(): void {
+  if (pending?.to === 'open') pending = null;
+}
+
 let readStart: (() => void) | null = null;
 
 /** The reader calls this once its pages are positioned; starts the pending zoom-in. */
@@ -52,12 +61,12 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
   pending = null;
   const box = container.getBoundingClientRect();
   const fade = () => container.animate([{ opacity: 0 }, { opacity: 1 }], { duration: SPEED.fast, easing: EASE_OUT });
-  if (!p || p.to !== view || box.width === 0) {
+  if (!p || (p.to !== view && p.to !== 'open') || box.width === 0) {
     fade();
     return;
   }
 
-  if (p.to === 'read') {
+  if (p.to === 'read' || p.to === 'open') {
     if (reducedMotion()) return void fade();
     // Grow out of the card that was opened, once the reader has laid out its pages
     // (otherwise an empty backdrop zooms in and the pages pop in afterwards).
@@ -75,7 +84,8 @@ export function playViewEnter(container: HTMLElement, view: 'pages' | 'read'): v
         { duration: SPEED.slow, easing: EASE_OUT },
       );
     };
-    setTimeout(readerReady, 400); // never wait longer than this
+    if (view === 'pages') readerReady();
+    else setTimeout(readerReady, 400); // never wait longer than this
     return;
   }
 

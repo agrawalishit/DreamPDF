@@ -7,7 +7,6 @@
   "speed off the list (90, 160, 260 ms)": {},
   "icon size off the list (14, 16, 20)": {
     "apps/desktop/src/components/ConvertDialogs.tsx": 1,
-    "apps/desktop/src/components/Overlays.tsx": 1,
     "apps/desktop/src/components/Sidebar.tsx": 1
   },
   "accent text with no dark shade (add dark:text-accent-300)": {},

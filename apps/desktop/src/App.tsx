@@ -37,7 +37,8 @@ import { SplitDialog } from './components/SplitDialog';
 import { PreviewSlot } from './components/PreviewPanel';
 import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
-import { BusyOverlay, DefaultAppPrompt, DropOverlay, EmptyState, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { BusyOverlay, DefaultAppPrompt, DropOverlay, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { HomeScreen } from './components/HomeScreen';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { PhoneApp } from './components/phone/PhoneApp';
 import { IS_PHONE, useBackLayer } from './lib/phone';
@@ -86,7 +87,7 @@ const railWanted = () => {
 const anyDirty = () => useStore.getState().docs.some((d) => d.dirty);
 
 /** Desktop: tray quit, second launches, native file drops. Browser: warn before leaving. */
-function useNativeIntegration() {
+function useNativeIntegration(launched: () => void) {
   useEffect(() => {
     if (!isTauri()) {
       const onBeforeUnload = (e: BeforeUnloadEvent) => {
@@ -97,11 +98,23 @@ function useNativeIntegration() {
     }
 
     const unlisteners: Promise<() => void>[] = [];
-    const loadPending = () =>
-      fileAccess.launchFiles().then(
-        (files) => openFiles(files),
-        (e) => useStore.getState().toast('error', String(e)),
-      );
+    // Opened with files (Explorer, "Open with"): they go straight to the file, and Home isn't
+    // drawn meanwhile. Asking which files is quick; reading them is what takes time.
+    const loadPending = async () => {
+      const s = useStore.getState();
+      try {
+        const list = await fileAccess.launchFiles();
+        if (list.length) {
+          s.setBusy(list.length === 1 ? `Opening ${list[0]!.name}…` : `Opening ${list.length} files…`);
+          await openFiles(await fileAccess.readOpened(list));
+        }
+      } catch (e) {
+        s.setBusy(null);
+        s.toast('error', String(e));
+      } finally {
+        launched();
+      }
+    };
     loadPending();
 
     // A second launch ("Open with", the shortcut) hands files to this window.
@@ -244,7 +257,10 @@ export function App() {
   useAutoSidebar();
   useNoBrowserContextMenu();
   useNoPageZoom();
-  useNativeIntegration();
+  // Opened with files: nothing is drawn in the main area until it's known which (a few ms), so Home doesn't flash.
+  const [launching, setLaunching] = useState(isTauri());
+  useNativeIntegration(() => setLaunching(false));
+  const hasDocs = useStore((s) => s.docs.length > 0);
 
   const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
@@ -319,12 +335,12 @@ export function App() {
     >
       <TopBar />
       <div className="flex min-h-0 flex-1 px-2 pb-2">
-        <Sidebar />
+        {hasDocs && <Sidebar />}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card">
           {doc && <DocToolbar doc={doc} />}
           <div data-split-drop className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
             {!doc ? (
-              <EmptyState dragging={dragging} />
+              launching ? null : <HomeScreen dragging={dragging} />
             ) : split ? (
               <SplitView />
             ) : doc.view === 'read' && doc.pages.length > 0 ? (
