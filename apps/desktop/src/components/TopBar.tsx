@@ -134,6 +134,7 @@ export function TopBar() {
   const previewOpen = useStore((s) => s.previewOpen);
   const railOpen = useStore((s) => s.railOpen);
   const update = useStore((s) => s.update);
+  const atHome = useStore((s) => s.place === 'home');
   const finding = useFind((s) => s.open);
   const names = usePref('toolNames');
   const { undo, redo, setSidebarOpen, setPreviewOpen, setRailOpen } = useStore.getState();
@@ -153,7 +154,8 @@ export function TopBar() {
           </IconButton>
           <LogoMenu doc={doc} />
           <Divider />
-          <Named label="Open" name={name('@max-[44rem]:hidden')} icon={<FolderIcon className="size-icon-lg" />} tip="Open PDFs or images" shortcut="open" onClick={() => pickAndOpen()} />
+          {/* Home has its own Open a file. */}
+          {!atHome && <Named label="Open" name={name('@max-[44rem]:hidden')} icon={<FolderIcon className="size-icon-lg" />} tip="Open PDFs or images" shortcut="open" onClick={() => pickAndOpen()} />}
           {doc && (
             <>
               <IconButton label="Undo" shortcut="undo" why="Nothing to undo" className="h-9 w-9" disabled={!doc.past.length} onClick={undo}>
