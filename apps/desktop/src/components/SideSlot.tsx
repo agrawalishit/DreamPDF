@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { usePref } from '../lib/prefs';
 import { cx } from './ui';
 import { tip } from './parts/tip';
 
 const GAP = 8;
 
 /**
- * A panel's place on the right of the main card: slides in/out when toggled, resizable
- * from its left edge (drag far right to hide, double-click to reset). Appears instantly
- * when `instantKey` changes (a view switch), so the main view is already at its final
- * width when the view transition measures it.
+ * A panel's place beside the main card: on the right with side tabs, on the left with top tabs
+ * (so it never sits next to the files). Slides in/out when toggled, resizable from its inner edge
+ * (drag it fully outwards to hide, double-click to reset). Appears instantly when `instantKey`
+ * changes (a view switch), so the main view is already at its final width when the view
+ * transition measures it.
  */
 export function SideSlot({
   show,
@@ -36,6 +38,7 @@ export function SideSlot({
   onHide(): void;
   children: (width: number) => ReactNode;
 }) {
+  const left = usePref('fileTabs') === 'top';
   // Width while resizing; kept in a ref too, since pointer events can outpace renders.
   const [live, setLiveState] = useState<number | null>(null);
   const liveRef = useRef<number | null>(null);
@@ -66,7 +69,8 @@ export function SideSlot({
   };
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const s = startRef.current;
-    if (s) setLive(s.w - (e.clientX - s.x));
+    // On the left the panel grows to the right, on the right to the left.
+    if (s) setLive(s.w + (left ? 1 : -1) * (e.clientX - s.x));
   };
   const onUp = () => {
     const w = liveRef.current;
@@ -85,10 +89,11 @@ export function SideSlot({
   return (
     <div
       className={cx('relative shrink-0 overflow-hidden', !resizing && !instant && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
-      style={{ width: shown ? shown + GAP : 0 }}
+      // Placed by CSS order, so changing sides doesn't remount the panel.
+      style={{ width: shown ? shown + GAP : 0, order: left ? -1 : undefined }}
       aria-hidden={!shown}
     >
-      <div className="h-full pl-2" style={{ width: inner + GAP }}>
+      <div className={cx('h-full', left ? 'pr-2' : 'pl-2')} style={{ width: inner + GAP }}>
         {(show || resizing) && children(inner)}
       </div>
       {(shown > 0 || resizing) && (
@@ -96,8 +101,8 @@ export function SideSlot({
           role="separator"
           aria-orientation="vertical"
           aria-label={`Resize ${label}`}
-          {...tip('Drag to resize · drag fully right to hide · double-click to reset')}
-          className="group absolute top-0 bottom-0 left-0 z-10 cursor-col-resize"
+          {...tip(`Drag to resize · drag fully ${left ? 'left' : 'right'} to hide · double-click to reset`)}
+          className={cx('group absolute top-0 bottom-0 z-10 cursor-col-resize', left ? 'right-0' : 'left-0')}
           style={{ width: GAP }}
           onPointerDown={onDown}
           onPointerMove={onMove}

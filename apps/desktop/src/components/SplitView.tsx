@@ -77,7 +77,7 @@ export const canSplitWith = (docId: string) => {
   return s.docs.length > 1 && (!!s.split || docId !== s.activeId);
 };
 
-/** While a file is dragged out of the sidebar: where it would land, over the main area. */
+/** While a file's tab (side or top) is dragged out: where it would land, over the main area. */
 export function SplitDropPreview() {
   const drag = useStore((s) => s.tabDrag);
   const ratio = useStore((s) => s.split?.ratio ?? 0.5);
