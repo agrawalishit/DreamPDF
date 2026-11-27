@@ -149,8 +149,16 @@ export function HomeScreen({ dragging }: { dragging: boolean }) {
 
   function onListKey(e: KeyboardEvent) {
     const item = (e.target as HTMLElement).closest<HTMLElement>('[data-home-item]');
-    if (!item || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!item || e.ctrlKey || e.altKey || e.metaKey || (e.shiftKey && e.key !== 'F10')) return;
     const link = item.dataset.homeItem!;
+    const file = files.find((f) => f.link === link);
+    if (file && (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey))) {
+      // The browser's own menu event doesn't always come for these keys.
+      e.preventDefault();
+      const r = item.getBoundingClientRect();
+      setMenu({ file, at: { x: Math.max(r.left, r.right - 240), y: r.bottom + 2 }, keyboard: true });
+      return;
+    }
     if (e.key === 'Delete') {
       e.preventDefault();
       // The next one takes the focus, so Del can be pressed again.
@@ -293,7 +301,7 @@ function OpenButton({ big }: { big?: boolean }) {
 
 function Filter({ inputRef, value, onChange }: { inputRef: React.RefObject<HTMLInputElement | null>; value: string; onChange: (v: string) => void }) {
   return (
-    <label className="relative flex h-9 w-64 items-center max-sm:order-last max-sm:w-full">
+    <label className="relative flex h-9 w-64 items-center @max-xl:order-last @max-xl:w-full">
       <SearchIcon className="pointer-events-none absolute left-2.5 size-icon-md text-ink-faint" />
       <input
         ref={inputRef}
@@ -390,7 +398,7 @@ function ContinueCard({ file, openMenu }: { file: RecentFile; openMenu: (f: Rece
         {...tip(file.link.startsWith('browser:') ? file.name : file.link)}
         className="flex w-full flex-col overflow-hidden rounded-xl bg-panel text-left shadow-card ring-1 ring-line transition-[box-shadow,transform] duration-fast ease-out hover:ring-line-strong active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-500"
       >
-        <Picture file={file} className="aspect-[4/3] w-full border-b border-line" />
+        <Picture file={file} className="aspect-[4/3] w-full border-b border-line @max-2xl:aspect-[2/1]" />
         <span className="flex flex-col gap-1 px-3 pt-2.5 pb-3">
           <MiddleTruncate text={file.name} tail={12} title="" className="text-[13px] font-medium text-ink" />
           <span className="text-xs text-ink-muted tabular-nums">{progressText(file)}</span>

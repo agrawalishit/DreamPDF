@@ -64,7 +64,7 @@ export function progressText(f: RecentFile): string {
 }
 
 /** How far through, 0 to 1 (the page at the top counts as read). */
-export const progressOf = (f: RecentFile) => (f.pages > 1 ? Math.min(1, (f.page + 1) / f.pages) : 0);
+export const progressOf = (f: RecentFile) => (f.pages > 1 && f.page > 0 ? Math.min(1, (f.page + 1) / f.pages) : 0);
 
 /** By name or folder, ignoring case and accents; every word must match somewhere. */
 export function matches(f: RecentFile, query: string): boolean {
@@ -78,7 +78,7 @@ export interface HomeLists {
   continueReading: RecentFile[];
   /** Pinned, by name, so they stay where they are. */
   pinned: RecentFile[];
-  /** The rest, newest first, by day. */
+  /** The rest, newest first, by day (not the open ones: they're under Open now). */
   recent: { day: Day; files: RecentFile[] }[];
 }
 
@@ -91,7 +91,7 @@ export function homeLists(files: RecentFile[], isOpen: (f: RecentFile) => boolea
   const rest = files.filter((f) => !continueReading.includes(f));
   const pinned = rest.filter((f) => f.pinned).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
   const recent: HomeLists['recent'] = [];
-  for (const f of rest.filter((f) => !f.pinned)) {
+  for (const f of rest.filter((f) => !f.pinned && !isOpen(f))) {
     const day = dayOf(f.at, now);
     const group = recent.at(-1);
     if (group?.day === day) group.files.push(f);

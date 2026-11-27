@@ -54,7 +54,7 @@ describe('Home', () => {
     expect(l.continueReading.map((f) => f.link)).toEqual(['a', 'b', 'c', 'd']);
     expect(l.pinned.map((f) => f.link)).toEqual(['y', 'z']);
     expect(l.recent.map((g) => [g.day, g.files.map((f) => f.link)])).toEqual([
-      ['today', ['open', 'gone', 'e']],
+      ['today', ['gone', 'e']],
       ['yesterday', ['f']],
     ]);
   });
