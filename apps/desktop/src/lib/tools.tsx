@@ -24,6 +24,7 @@ import {
 } from '../components/icons';
 import { addBlankPage } from '../pageTools';
 import { actionTargets, describeTargets, useActionTargets, useStore, type Dialog, type Doc, type State, type View } from '../store';
+import { removePages } from './pageActions';
 import type { ShortcutId } from './shortcuts';
 
 /**
@@ -173,7 +174,7 @@ const ENTRIES = {
   // ---- delete
   deletePages: {
     name: 'Delete pages', shortName: 'Delete', group: 'delete', icon: TrashIcon, needs: 'pages', views: ['pages'], place: 'view', shortcut: 'delete',
-    hint: (w) => `Delete ${w}`, run: onTargets((s, t) => s.remove(t)),
+    hint: (w) => `Delete ${w}`, run: onTargets((_, t) => removePages(t)),
   },
 
   // ---- look

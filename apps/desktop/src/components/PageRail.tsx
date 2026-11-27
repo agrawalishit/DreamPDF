@@ -6,6 +6,7 @@ import { CSS } from '@dnd-kit/utilities';
 import type { PageRef } from '@dreampdf/engine';
 import { TONE, TOOLS, toolContext, type Tool } from '../lib/tools';
 import { RAIL_MAX, RAIL_MIN, getActiveDoc, useActiveDoc, useStore, type View } from '../store';
+import { removePages } from '../lib/pageActions';
 import { CheckIcon, MoreIcon, XIcon } from './icons';
 import { EASE_OUT, SPEED } from './parts/motion';
 import { Menu, MenuButton } from './parts/Menu';
@@ -102,7 +103,7 @@ function RailItem({
 export function PageRail({ width }: { width: number }) {
   const doc = useActiveDoc();
   const selected = useStore((s) => s.selected);
-  const { select, clearSelection, remove, move, setRailOpen } = useStore.getState();
+  const { select, clearSelection, move, setRailOpen } = useStore.getState();
   const listRef = useRef<HTMLUListElement>(null);
   // The list's real inner width (the scrollbar takes some of the panel's width).
   const [listWidth, setListWidth] = useState(0);
@@ -177,7 +178,7 @@ export function PageRail({ width }: { width: number }) {
     if (matches(c, 'delete')) {
       e.preventDefault();
       e.stopPropagation();
-      remove(railTargets());
+      removePages(railTargets());
     } else if (matches(c, 'selectAll')) {
       e.preventDefault();
       e.stopPropagation();

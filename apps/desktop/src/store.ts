@@ -315,14 +315,6 @@ const savedRailWidth = () => {
   return 196;
 };
 
-const PRINT_PIN_KEY = 'dreampdf.printPinned';
-const savedPrintPinned = () => {
-  try {
-    return localStorage.getItem(PRINT_PIN_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
 
 const SIDEBAR_KEY = 'dreampdf.sidebarWidth';
 export const SIDEBAR_MIN = 180;
@@ -408,7 +400,6 @@ export interface State {
   railOpen: boolean;
   railWidth: number;
   /** Print button shown next to Save. */
-  printPinned: boolean;
   dialog: Dialog;
   busy: string | null;
   toasts: Toast[];
@@ -507,7 +498,6 @@ export interface State {
   setBookmarks(list: Bookmark[]): void;
   setPreviewOpen(open: boolean): void;
   setPreviewWidth(px: number): void;
-  setPrintPinned(pinned: boolean): void;
   setRailOpen(open: boolean): void;
   setRailWidth(px: number): void;
   setDialog(d: Dialog): void;
@@ -659,7 +649,6 @@ export const useStore = create<State>()((rawSet, get, api) => {
     previewWidth: savedPreviewWidth(),
     railOpen: savedRail() && window.innerWidth >= 900,
     railWidth: savedRailWidth(),
-    printPinned: savedPrintPinned(),
     dialog: null,
     busy: null,
     toasts: [],
@@ -1099,14 +1088,6 @@ export const useStore = create<State>()((rawSet, get, api) => {
       set({ previewWidth: w });
       try {
         localStorage.setItem(PREVIEW_WIDTH_KEY, String(w));
-      } catch {
-        /* storage unavailable */
-      }
-    },
-    setPrintPinned(printPinned) {
-      set({ printPinned });
-      try {
-        localStorage.setItem(PRINT_PIN_KEY, printPinned ? '1' : '0');
       } catch {
         /* storage unavailable */
       }
