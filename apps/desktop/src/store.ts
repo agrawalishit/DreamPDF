@@ -353,6 +353,8 @@ export interface State {
   anchor: string | null;
   /** Page the grid should scroll into view (e.g. just inserted). */
   revealId: string | null;
+  /** Pages copied or cut, for pasting (lib/pageClipboard.ts). */
+  pageClipboard: { id: string; pages: PageRef[] } | null;
   /** Page that briefly glows in the grid (the one just read). Not a selection. */
   glowId: string | null;
   /** Page shown in the preview panel (while it's open). */
@@ -621,6 +623,7 @@ export const useStore = create<State>()((rawSet, get, api) => {
     selected: new Set(),
     anchor: null,
     revealId: null,
+    pageClipboard: null,
     glowId: null,
     previewId: null,
     drag: null,

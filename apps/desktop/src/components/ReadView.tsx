@@ -20,6 +20,7 @@ import { trimSelection } from '../lib/trimSelection';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
 import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
 import { Rulers, startGuideDrag } from './Rulers';
+import { SpacePan } from './SpacePan';
 import { IS_PHONE } from '../lib/phone';
 import { haptic } from '../lib/haptics';
 import { MenuList, cx, useDismiss } from './ui';
@@ -464,14 +465,15 @@ export function ReadView({ doc }: { doc: Doc }) {
       else if (is('scrollUp')) act(() => (el.scrollTop -= ARROW_STEP));
       else if (is('nextPage')) act(() => goTo(Math.min(last, i + 1)));
       else if (is('prevPage')) act(() => goTo(Math.max(0, i - 1)));
+      // Space waits until it's let go, in case it's held to drag the page (SpacePan).
+      else if (!IS_PHONE && /Space$/.test(c ?? '') && (is('screenDown') || is('screenUp'))) return;
       else if (is('screenDown')) act(() => (el.scrollTop += el.clientHeight * 0.9));
       else if (is('screenUp')) act(() => (el.scrollTop -= el.clientHeight * 0.9));
       else if (is('firstPage')) act(() => goTo(0));
       else if (is('lastPage')) act(() => goTo(last));
-      // Back to the page grid (the page just read glows there).
-      else if (is('toggleView')) act(() => s.setView('pages'));
       else if (is('toggleRulers')) act(() => s.setRulers(!s.rulers));
       else if (is('toolBack') && s.tool !== 'pointer') s.setTool('pointer');
+      else if (is('toolBack') && s.selected.size) s.clearSelection();
       else if (is('toolHand')) s.setTool('hand');
       else if (is('toolPointer')) s.setTool('pointer');
       else if (is('toolText')) s.setTool('text');
@@ -647,7 +649,7 @@ export function ReadView({ doc }: { doc: Doc }) {
   }, []);
 
   return (
-    <div className={cx('h-full', rulers && 'grid grid-cols-[20px_minmax(0,1fr)] grid-rows-[20px_minmax(0,1fr)]')}>
+    <div className={cx('relative h-full', rulers && 'grid grid-cols-[20px_minmax(0,1fr)] grid-rows-[20px_minmax(0,1fr)]')}>
     {rulers && <Rulers root={scrollRef} zoom={zoom} readIndex={doc.readIndex} />}
     <div
       ref={scrollRef}
@@ -686,6 +688,7 @@ export function ReadView({ doc }: { doc: Doc }) {
         ))}
       </div>
     </div>
+    {!IS_PHONE && <SpacePan scroller={scrollRef} docId={doc.id} />}
     {menu && pages[menu.index] && createPortal(<PageMenu doc={doc} index={menu.index} x={menu.x} y={menu.y} text={menu.text} menuRef={menuRef} onClose={closeMenu} />, document.body)}
     </div>
   );

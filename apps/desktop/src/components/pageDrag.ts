@@ -1,5 +1,6 @@
 import { clonePages } from '@dreampdf/engine';
 import { getActiveDoc, useStore } from '../store';
+import { gridMotion } from './gridMotion';
 import { haptic } from '../lib/haptics';
 import { usePhone } from '../lib/phone';
 
@@ -143,7 +144,7 @@ export function beginPageDrag(e: React.PointerEvent, pageId: string) {
     setTimeout(() => (suppressClick = false), 0);
     const drag = store().drag;
     store().setDrag(null);
-    if (drop && drag) complete(drag);
+    if (drop && drag) complete(drag, true);
   };
 
   const onMove = (ev: PointerEvent) => {
@@ -168,7 +169,7 @@ export function beginPageDrag(e: React.PointerEvent, pageId: string) {
 }
 
 /** Apply a finished drag: reorder within the document, or copy into another one. */
-function complete(drag: NonNullable<ReturnType<typeof useStore.getState>['drag']>) {
+function complete(drag: NonNullable<ReturnType<typeof useStore.getState>['drag']>, land = false) {
   const s = useStore.getState();
   const from = s.docs.find((d) => d.id === drag.fromDocId);
   if (!from) return;
@@ -190,13 +191,16 @@ function complete(drag: NonNullable<ReturnType<typeof useStore.getState>['drag']
   if (!active) return;
   if (active.id === drag.fromDocId) {
     // Reorder: insert before the first non-moving page at/after the target.
+    if (land) gridMotion.dropped = { x: drag.x, y: drag.y, ids };
     const list = active.pages;
     let i = drag.insertAt;
     while (i < list.length && ids.has(list[i]!.id)) i++;
     s.move(ids, list[i]?.id ?? null);
   } else {
     // Different document: copy (the original stays where it was).
-    s.insert(clonePages(moving), drag.insertAt);
+    const copies = clonePages(moving);
+    if (land) gridMotion.dropped = { x: drag.x, y: drag.y, ids: new Set(copies.map((p) => p.id)) };
+    s.insert(copies, drag.insertAt);
     s.toast('success', `Copied ${moving.length} page${moving.length === 1 ? '' : 's'} from ${from.name}`);
   }
 }

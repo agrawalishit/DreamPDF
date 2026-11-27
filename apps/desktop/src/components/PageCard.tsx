@@ -4,7 +4,7 @@ import { totalRotation, viewport } from '../lib/geometry';
 import { getThumbnail, renderWidthFor } from '../lib/thumbnails';
 import { useStore } from '../store';
 import { Mark, NumberOverlay, PageSvg, WatermarkOverlay, usePageInfo } from './Annotations';
-import { CheckIcon, RotateLeftIcon, RotateRightIcon, TrashIcon } from './icons';
+import { CheckIcon } from './icons';
 import { IS_PHONE } from '../lib/phone';
 import { cx } from './ui';
 import { tip } from './parts/tip';
@@ -144,24 +144,26 @@ interface Props {
   count: number;
   /** Just came back from the reader on this page: a brief glow. */
   glow: boolean;
+  /** Where Tab lands in the grid. */
+  focusable: boolean;
   onPointerDown(e: PointerEvent, id: string): void;
   onClick(e: MouseEvent, id: string): void;
   onDoubleClick(id: string): void;
   onContextMenu(e: MouseEvent, id: string): void;
-  onRotate(id: string, delta: 90 | -90): void;
-  onDelete(id: string): void;
 }
 
 export const PageCard = memo(function PageCard(props: Props) {
   const watermark = useStore((s) => s.docs.find((d) => d.id === s.activeId)?.watermark);
-  const { page, index, source, color, size, selected, ghosted, dropSide, numbers, count, glow } = props;
+  const { page, index, source, color, size, selected, ghosted, dropSide, numbers, count, glow, focusable } = props;
 
   return (
     <div
       data-page-id={page.id}
-      tabIndex={-1}
+      tabIndex={focusable && !IS_PHONE ? 0 : -1}
       className={cx(
-        'group relative rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-mid',
+        'group relative scroll-mt-5 scroll-mb-24 rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-mid',
+        // The keyboard is here: around the whole card, so it can't be taken for the selection.
+        'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink',
         ghosted && 'opacity-35 saturate-50',
       )}
       onPointerDown={(e) => props.onPointerDown(e, page.id)}
@@ -198,35 +200,6 @@ export const PageCard = memo(function PageCard(props: Props) {
           <span className="anim-in absolute top-1.5 left-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent-600 text-white shadow ring-2 ring-white/90 dark:ring-black/40">
             <CheckIcon width={14} height={14} strokeWidth={3} />
           </span>
-        )}
-
-        {/* Hover actions (not on a phone: there's no hover, and a tap there deleted the page) */}
-        {!IS_PHONE && (
-        <div
-          className="absolute top-1.5 right-1.5 flex gap-0.5 rounded-md bg-black/70 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover:opacity-100"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          onDoubleClick={(e) => e.stopPropagation()}
-        >
-          {(
-            [
-              ['Rotate left', <RotateLeftIcon width={14} height={14} />, () => props.onRotate(page.id, -90)],
-              ['Rotate right', <RotateRightIcon width={14} height={14} />, () => props.onRotate(page.id, 90)],
-              ['Delete page', <TrashIcon width={14} height={14} />, () => props.onDelete(page.id)],
-            ] as const
-          ).map(([label, icon, fn]) => (
-            <button
-              key={label}
-              type="button"
-              {...tip(label)}
-              aria-label={label}
-              onClick={fn}
-              className="grid h-6 w-6 place-items-center rounded text-white/90 hover:bg-white/20 hover:text-white"
-            >
-              {icon}
-            </button>
-          ))}
-        </div>
         )}
 
         {page.rotation !== 0 && (
