@@ -12,6 +12,8 @@ import {
   resetBindings,
   setBindings,
   useKeymap,
+  usualKey,
+  FIXED_KEYS,
   type ShortcutDef,
 } from '../lib/shortcuts';
 import { useStore } from '../store';
@@ -26,6 +28,7 @@ const MOUSE: [string, string[]][] = [
   ['Select a range of pages', ['Shift', 'Click']],
   ['Zoom (reader) / thumbnail size (pages)', ['Ctrl', 'Wheel']],
   ['Straight 45° line', ['Shift', 'Drag']],
+  ['Drag the page, whatever the tool', ['Space', 'Drag']],
 ];
 
 function Keys({ keys }: { keys: string[] }) {
@@ -143,7 +146,15 @@ export function ShortcutsDialog() {
                     <div className="group flex min-h-8 items-center justify-between gap-2 text-[13px] text-ink">
                       <span className={cx('min-w-0', changed && 'font-medium')}>
                         {d.label}
+                        {d.standard && (
+                          <span className="ml-1.5 text-xs font-normal text-ink-faint" {...tip('Most apps use these keys')}>
+                            Standard
+                          </span>
+                        )}
                         {changed && <span className="ml-1.5 text-xs font-normal text-accent-600 dark:text-accent-300">changed</span>}
+                        {usualKey(d.id, overrides) && (
+                          <span className="block text-xs font-normal text-ink-faint">Most apps use {usualKey(d.id, overrides)} for this.</span>
+                        )}
                       </span>
                       <span className="flex shrink-0 items-center gap-1">
                         {recording ? (
@@ -214,6 +225,20 @@ export function ShortcutsDialog() {
             </ul>
           </section>
         ))}
+        <section>
+          <h3 className="mb-1.5 text-xs font-semibold text-ink-muted">Fixed keys</h3>
+          <ul>
+            {FIXED_KEYS.map(({ label, keys, standard }) => (
+              <li key={label} className="flex min-h-8 items-center justify-between gap-3 border-b border-line py-1 text-[13px] text-ink last:border-0">
+                <span>
+                  {label}
+                  {standard && <span className="ml-1.5 text-xs text-ink-faint">Standard</span>}
+                </span>
+                <Keys keys={keys} />
+              </li>
+            ))}
+          </ul>
+        </section>
         <section>
           <h3 className="mb-1.5 text-xs font-semibold text-ink-muted">Mouse</h3>
           <ul>

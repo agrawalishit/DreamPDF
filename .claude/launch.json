@@ -4,14 +4,41 @@
     {
       "name": "desktop-web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "@dreampdf/desktop"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "@dreampdf/desktop"
+      ],
       "port": 1420
     },
     {
       "name": "desktop-web-2",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "-w", "@dreampdf/desktop", "--", "--port", "1421"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "@dreampdf/desktop",
+        "--",
+        "--port",
+        "1421"
+      ],
       "port": 1421
+    },
+    {
+      "name": "desktop-web-1423",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "-w",
+        "@dreampdf/desktop",
+        "--",
+        "--port",
+        "1423"
+      ],
+      "port": 1423
     }
   ]
 }

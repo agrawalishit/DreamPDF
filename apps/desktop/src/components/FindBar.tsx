@@ -87,7 +87,10 @@ function Bar({ doc, value, asked }: { doc: Doc; value: string; asked: number }) 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (e.key !== 'Escape' || s.dialog || s.busy || s.markSel) return;
+      if (e.key !== 'Escape' || s.dialog || s.busy || s.drag || s.markSel) return;
+      // One level at a time: selected text and a drawing tool go back first, unless the keyboard is in the bar.
+      const inBar = e.target instanceof Element && !!e.target.closest('[role="search"]');
+      if (!inBar && (document.getSelection()?.isCollapsed === false || s.tool !== 'pointer')) return;
       e.preventDefault();
       e.stopPropagation();
       closeFind();
