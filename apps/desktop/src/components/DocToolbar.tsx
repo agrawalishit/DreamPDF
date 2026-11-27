@@ -90,6 +90,7 @@ function PageTool({ t, ctx, named, className }: { t: Tool; ctx: ToolContext; nam
 function PagesBar() {
   const ctx = useToolContext();
   const { ref, gave, hidden } = useGiving(PAGES_GIVE, 'pages');
+  const names = usePref('toolNames');
   const named = !gave('names');
   const shown = PAGE_TOOLS.slice(0, PAGE_TOOLS.length - hidden);
   return (
@@ -105,7 +106,7 @@ function PagesBar() {
           className="h-8 px-2"
         >
           <PlusIcon className="size-icon-lg text-tool-arrange" />
-          {named && 'Insert'}
+          {(named || (!gave('words') && names !== 'never')) && 'Insert'}
           <ChevronDownIcon className="size-icon-sm -mr-0.5 text-ink-muted" />
         </MenuButton>
         {shown.map((id) => (
