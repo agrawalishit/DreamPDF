@@ -246,8 +246,8 @@ export const PREF_INFO: AnyInfo[] = [
     choices: [{ value: 'home', label: 'Home' }, { value: 'last', label: 'Last files' }], words: 'reopen restore session',
   },
   {
-    id: 'fileTabs', topic: 'General', label: 'File tabs', control: 'picker', on: 'pc', planned: true,
-    choices: [{ value: 'top', label: 'Top' }, { value: 'side', label: 'Side' }], words: 'sidebar vertical',
+    id: 'fileTabs', topic: 'General', label: 'File tabs', help: 'Also on the tabs’ right-click menu.', control: 'picker', on: 'pc',
+    choices: [{ value: 'top', label: 'On top' }, { value: 'side', label: 'On the side' }], words: 'sidebar vertical horizontal tab bar',
   },
   {
     id: 'keepRunning', topic: 'General', label: 'Keep running when the window is closed', help: 'Files stay open and come back instantly.', control: 'switch', on: 'pc',

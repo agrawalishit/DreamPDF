@@ -145,14 +145,30 @@ export function TopBar() {
   const panelOpen = reading ? railOpen : previewOpen;
   const panel = reading ? 'pages panel' : 'preview panel';
   const name = (room: string) => (names === 'never' ? 'hidden' : names === 'always' ? '@max-[40rem]:hidden' : room);
+  // With tabs on top there is no files panel, and the page panel sits on the left: its button follows it.
+  const tabsOnTop = usePref('fileTabs') === 'top';
+  const panelButton = hasPages && (
+    <IconButton
+      label={`${panelOpen ? 'Hide' : 'Show'} ${panel}`}
+      className={cx('h-9 w-9', !tabsOnTop && 'ml-1')}
+      pressed={panelOpen}
+      onClick={() => (reading ? setRailOpen(!railOpen) : setPreviewOpen(!previewOpen))}
+    >
+      {tabsOnTop ? <SidebarIcon className="size-icon-lg" /> : <PanelRightIcon className="size-icon-lg" />}
+    </IconButton>
+  );
 
   return (
     <header className="@container shrink-0 bg-canvas">
       <div className="grid h-14 min-w-0 grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center px-2">
         <div className="flex items-center gap-1">
-          <IconButton label={sidebarOpen ? 'Hide files panel' : 'Show files panel'} className="h-9 w-9" pressed={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>
-            <SidebarIcon className="size-icon-lg" />
-          </IconButton>
+          {tabsOnTop ? (
+            panelButton
+          ) : (
+            <IconButton label={sidebarOpen ? 'Hide files panel' : 'Show files panel'} className="h-9 w-9" pressed={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>
+              <SidebarIcon className="size-icon-lg" />
+            </IconButton>
+          )}
           <LogoMenu doc={doc} />
           <Divider />
           {/* Home has its own Open a file. */}
@@ -201,16 +217,7 @@ export function TopBar() {
           )}
           <ToolsButton name={name('@max-[50rem]:hidden')} />
           {doc && <SaveButton doc={doc} />}
-          {hasPages && (
-            <IconButton
-              label={`${panelOpen ? 'Hide' : 'Show'} ${panel}`}
-              className="ml-1 h-9 w-9"
-              pressed={panelOpen}
-              onClick={() => (reading ? setRailOpen(!railOpen) : setPreviewOpen(!previewOpen))}
-            >
-              <PanelRightIcon className="size-icon-lg" />
-            </IconButton>
-          )}
+          {!tabsOnTop && panelButton}
         </div>
       </div>
     </header>

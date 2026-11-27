@@ -33,6 +33,8 @@ import { ReadView } from './components/ReadView';
 import { TextMarkup } from './components/TextMarkup';
 import { SettingsDialog } from './components/SettingsDialog';
 import { Sidebar } from './components/Sidebar';
+import { TopTabs } from './components/TopTabs';
+import { usePref } from './lib/prefs';
 import { SplitDialog } from './components/SplitDialog';
 import { PreviewSlot } from './components/PreviewPanel';
 import { RailSlot } from './components/PageRail';
@@ -261,6 +263,7 @@ export function App() {
   const [launching, setLaunching] = useState(isTauri());
   useNativeIntegration(() => setLaunching(false));
   const hasDocs = useStore((s) => s.docs.length > 0);
+  const tabsOnTop = usePref('fileTabs') === 'top';
 
   const isFileDrag = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
@@ -334,8 +337,9 @@ export function App() {
       }}
     >
       <TopBar />
+      {hasDocs && tabsOnTop && <TopTabs />}
       <div className="flex min-h-0 flex-1 px-2 pb-2">
-        {hasDocs && <Sidebar />}
+        {hasDocs && !tabsOnTop && <Sidebar />}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card">
           {doc && <DocToolbar doc={doc} />}
           <div data-split-drop className="relative min-h-0 flex-1 overflow-hidden bg-sunken">
