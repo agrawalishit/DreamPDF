@@ -266,10 +266,6 @@ export const PREF_INFO: AnyInfo[] = [
   },
   { id: 'resume', topic: 'Reading', label: 'Continue where I stopped', help: 'A file opens at the page and zoom you left it on.', control: 'switch', on: 'pc', words: 'remember place last page' },
   {
-    id: 'selectionBar', topic: 'Reading', label: 'Highlight bar', control: 'switch', on: 'pc', words: 'popup selection toolbar copy',
-    help: 'Shows colours, underline and strike out over text you select. Without it, use the highlighter or its shortcuts.',
-  },
-  {
     id: 'pageTone', topic: 'Reading', label: 'Page colour', control: 'picker', on: 'phone', words: 'night sepia dark cream',
     choices: [{ value: 'normal', label: 'White' }, { value: 'sepia', label: 'Sepia' }, { value: 'dark', label: 'Dark' }],
   },
@@ -280,6 +276,10 @@ export const PREF_INFO: AnyInfo[] = [
   {
     id: 'afterDrawing', topic: 'Marking', label: 'After drawing', control: 'picker', on: 'pc', planned: true,
     choices: [{ value: 'keep', label: 'Keep the tool' }, { value: 'select', label: 'Go back to Select' }], words: 'pen shape pointer',
+  },
+  {
+    id: 'selectionBar', topic: 'Marking', label: 'Highlight bar', control: 'switch', on: 'pc', words: 'popup selection toolbar copy underline strike text',
+    help: 'Shows colours, underline and strike out over text you select. Without it, use the highlighter or its keys.',
   },
 
   {

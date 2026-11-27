@@ -45,6 +45,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev", "-w", "@dreampdf/desktop", "--", "--port", "1422"],
       "port": 1422
+    },
+    {
+      "name": "desktop-web-settings",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev", "-w", "@dreampdf/desktop", "--", "--port", "1424"],
+      "port": 1424
     }
   ]
 }
