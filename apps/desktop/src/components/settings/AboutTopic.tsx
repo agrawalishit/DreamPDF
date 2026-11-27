@@ -4,23 +4,20 @@ import { invoke } from '@tauri-apps/api/core';
 import { isTauri } from '../../lib/fileAccess';
 import { checkForUpdate, installUpdate } from '../../lib/updates';
 import { useStore } from '../../store';
-import { Mark } from '../AboutDialog';
+import { Mark } from '../Mark';
 import { Button } from '../ui';
 import { Card, Hl, Row } from './Rows';
 
 export const SOURCE_URL = 'https://github.com/agrawalishit/DreamPDF';
 
-/**
- * Opens the project page in the browser. The installed app has no general way to open links
- * yet (`open_website` is asked for), so until it has, the link is copied instead.
- */
+/** Opens the project page in the browser; if Windows refuses, the link is copied instead. */
 async function openSource(toast: (kind: 'info' | 'error', text: string) => void) {
   if (!isTauri()) {
     window.open(SOURCE_URL, '_blank', 'noopener');
     return;
   }
   try {
-    await invoke('open_website');
+    await invoke('open_web_link', { url: SOURCE_URL });
   } catch {
     try {
       await navigator.clipboard.writeText(SOURCE_URL);

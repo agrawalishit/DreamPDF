@@ -1,11 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { exportSelected, pickAndOpen, printActive, quitApp, save, saveCopy } from '../actions';
 import { isTauri } from '../lib/fileAccess';
 import { usePref } from '../lib/prefs';
 import { keyHint } from '../lib/shortcuts';
 import { installUpdate } from '../lib/updates';
 import { useActiveDoc, useStore, type Doc } from '../store';
-import { AboutDialog, Mark } from './AboutDialog';
+import { Mark } from './Mark';
 import { closeFind, openFind, useFind } from './FindBar';
 import {
   ChevronDownIcon,
@@ -34,7 +34,6 @@ import { Button, Divider, IconButton, MiddleTruncate, cx, type MenuItem } from '
 /** The app itself: Home, settings, about, quit. */
 function LogoMenu({ doc }: { doc: Doc | undefined }) {
   const { setDialog, goHome } = useStore.getState();
-  const [about, setAbout] = useState(false);
   const items: (MenuItem | 'sep')[] = [
     { label: 'Home', icon: <HomeIcon className="size-icon-md" />, disabled: !doc, why: 'You are at Home', onSelect: goHome },
     'sep',
@@ -50,7 +49,6 @@ function LogoMenu({ doc }: { doc: Doc | undefined }) {
         <span className="text-[14px] font-semibold text-ink @max-[64rem]:hidden">DreamPDF</span>
         <ChevronDownIcon className="size-icon-sm text-ink-muted" />
       </MenuButton>
-      {about && <AboutDialog onClose={() => setAbout(false)} />}
     </>
   );
 }

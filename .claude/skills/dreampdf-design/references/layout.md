@@ -4,8 +4,8 @@ The map below is the agreed target (November 2026). Parts not built yet are mark
 
 ## Principles
 
-- **Reading comes first.** A file opens ready to read (*planned*; merged files and photos open in Pages).
-- **Tools follow the view.** Page tools in Pages, marking tools in Read, file tools in one Tools menu (*planned*). Never show a tool that can't act here.
+- **Reading comes first.** A file opens ready to read (merged files and photos open in Pages).
+- **Tools follow the view.** Page tools in Pages, marking tools in Read, file tools in one Tools menu. Never show a tool that can't act here.
 - **Act where the eyes are.** A bar appears at what was selected, text or pages, with only what matters at that moment. It leaves an 8 px gap, never covers the selection, doesn't take the focus, and goes when the selection goes.
 - **One home per feature.** A toolbar place, plus right-click and a key, is the most anything gets. Two toolbar places is a bug.
 - **Shared buttons stay put** across views: Open, undo, redo, find, print, save.
@@ -18,13 +18,13 @@ The map below is the agreed target (November 2026). Parts not built yet are mark
 
 | Place | Holds |
 |---|---|
-| Logo menu (*planned*) | Home, Settings, About, Quit |
+| Logo menu | Home, Settings, About, Quit |
 | Top bar | Open, undo, redo, file name, find, print, tools, save |
 | Second bar | Read / Pages, then that view's tools, then page number and zoom together at the right |
-| Files | Side tabs, or top tabs (*planned* toggle). Every tab feature works in both |
-| Panel beside the page | Pages, Contents (*planned*). Right with side tabs, left with top tabs |
+| Files | Side tabs, or top tabs, by the user's choice. Every tab feature works in both |
+| Panel beside the page | Pages, Contents. Right with side tabs, left with top tabs |
 | Status bar | Facts only: size, saved state, reading progress. No tools |
-| Home (*planned*) | Open, continue reading, pins, recent, main tools. Only when no file was asked for |
+| Home | Open, continue reading, pins, recent, main tools. Only when no file was asked for |
 
 ## Dialogs and settings
 

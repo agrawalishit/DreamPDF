@@ -206,6 +206,31 @@ fn open_default_apps_settings() -> Result<(), String> {
   Ok(())
 }
 
+/// Open a web address in the user's own browser: links in a PDF (after the user said yes) and the
+/// project page. Only http, https and mailto, and nothing that could be read as a command.
+#[tauri::command]
+fn open_web_link(url: String) -> Result<(), String> {
+  let lower = url.to_ascii_lowercase();
+  let allowed = ["https://", "http://", "mailto:"].iter().any(|p| lower.starts_with(p));
+  if !allowed || url.len() > 2048 || url.chars().any(|c| c.is_control() || c == '"') {
+    return Err("This kind of link can't be opened.".into());
+  }
+  #[cfg(windows)]
+  unsafe {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+    let target = HSTRING::from(url.as_str());
+    let result = ShellExecuteW(None, w!("open"), &target, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+    if result.0 as isize <= 32 {
+      return Err("The link could not be opened.".into());
+    }
+    return Ok(());
+  }
+  #[cfg(not(windows))]
+  Err("Opening links isn't supported here yet.".into())
+}
+
 /// Explorer's right-click "Merge with DreamPDF" for PDFs and images (current user only).
 /// Written on every start so it follows the app if it moves; removed by the uninstaller.
 #[cfg(windows)]
@@ -640,6 +665,7 @@ pub fn run() {
       set_titlebar,
       is_default_pdf_app,
       open_default_apps_settings,
+      open_web_link,
       quit_app
     ])
     .on_window_event(|window, event| match event {

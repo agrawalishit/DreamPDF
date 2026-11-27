@@ -8,6 +8,7 @@ import { isTauri } from './fileAccess';
 import { removePages } from './pageActions';
 import { copyPages } from './pageClipboard';
 import { IS_PHONE } from './phone';
+import { prefs } from './prefs';
 import { comboOf, isFree, isTyping, matches, pressesControl, type ShortcutId } from './shortcuts';
 import { TOOLS, toolContext } from './tools';
 
@@ -95,7 +96,12 @@ export function useShortcuts() {
         if (is('prevFile')) return run(() => stepFile(-1));
         if (is('home')) return run(s.goHome);
         if (is('settings')) return run(() => s.setDialog('settings'));
-        if (is('filesPanel')) return once(() => s.setSidebarOpen(!s.sidebarOpen));
+        if (is('filesPanel'))
+          return once(() => {
+            if (prefs.get('fileTabs') === 'side') return s.setSidebarOpen(!s.sidebarOpen);
+            if (doc?.view === 'read') s.setRailOpen(!s.railOpen);
+            else s.setPreviewOpen(!s.previewOpen);
+          });
         if (is('goToPage')) return run(focusPageBox);
         if ((c === 'Ctrl+C' || c === 'Ctrl+X') && isFree(c, 'global')) {
           // Selected text is the browser's to copy.

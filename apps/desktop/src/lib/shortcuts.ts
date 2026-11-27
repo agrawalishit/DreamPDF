@@ -39,7 +39,7 @@ export const SHORTCUTS = [
   { id: 'findPrev', label: 'Previous match', group: 'Everywhere', scope: 'global', defaults: ['Shift+F3', 'Ctrl+Shift+G'], standard: true },
   { id: 'goToPage', label: 'Go to a page', group: 'Everywhere', scope: 'global', defaults: ['Ctrl+Shift+N'], standard: true },
   { id: 'toggleView', label: 'Swap Read and Pages', group: 'Everywhere', scope: 'global', defaults: ['F6'], standard: false },
-  { id: 'filesPanel', label: 'Show or hide the files panel', group: 'Everywhere', scope: 'global', defaults: ['F4'], standard: false },
+  { id: 'filesPanel', label: 'Show or hide the side panel', group: 'Everywhere', scope: 'global', defaults: ['F4'], standard: false },
   { id: 'fullscreen', label: 'Full screen', group: 'Everywhere', scope: 'global', defaults: ['F11'], standard: true },
   { id: 'settings', label: 'Settings', group: 'Everywhere', scope: 'global', defaults: ['Ctrl+,'], standard: false },
   { id: 'shortcuts', label: 'Help: keyboard shortcuts', group: 'Everywhere', scope: 'global', defaults: ['F1', 'Shift+/'], standard: true },

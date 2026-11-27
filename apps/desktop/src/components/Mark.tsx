@@ -1,6 +1,3 @@
-import { useEffect } from 'react';
-import { openSettings } from '../lib/settingsNav';
-
 /** The app's mark, like its window icon. */
 export function Mark({ className = 'size-8 rounded-[10px] text-[15px]' }: { className?: string }) {
   return (
@@ -11,16 +8,4 @@ export function Mark({ className = 'size-8 rounded-[10px] text-[15px]' }: { clas
       D
     </span>
   );
-}
-
-/**
- * Retired: About is Settings → About now. Kept only so older callers still land there;
- * remove with its last use in TopBar.
- */
-export function AboutDialog({ onClose }: { onClose: () => void }) {
-  useEffect(() => {
-    openSettings('About');
-    onClose();
-  }, [onClose]);
-  return null;
 }
