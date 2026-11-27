@@ -27,8 +27,8 @@ describe('settings', () => {
     const s = new FakeStorage();
     const p = createPrefs(s);
     expect(s.getItem('dreampdf.openIn')).toBe(null);
-    p.set('openIn', 'read');
-    expect(s.getItem('dreampdf.openIn')).toBe('read');
+    p.set('openIn', 'pages');
+    expect(s.getItem('dreampdf.openIn')).toBe('pages');
     expect(p.isChanged('openIn')).toBe(true);
     p.reset('openIn');
     expect(s.getItem('dreampdf.openIn')).toBe(null);

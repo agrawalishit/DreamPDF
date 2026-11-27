@@ -1,28 +1,19 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { IS_PHONE } from '../lib/phone';
 import { DEFAULT_APP_STEPS, neverPrompt, openDefaultAppsSettings, snoozePrompt, useDefaultAppPrompt } from '../lib/defaultApp';
-import { exportSelected, pickAndOpen } from '../actions';
+import { pickAndOpen } from '../actions';
 import { useOcrPending } from '../lib/ocr';
 import { keyLabel } from '../lib/shortcuts';
-import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useActiveDoc, useStore, type Toast } from '../store';
+import { TONE, TOOLS, useToolContext, type Tool } from '../lib/tools';
+import { useActiveDoc, useStore, type Toast } from '../store';
 import { describePageSize, formatBytes } from '../lib/format';
 import { totalRotation, viewport } from '../lib/geometry';
 import { usePageInfo } from './Annotations';
-import { readerApi } from './ReadView';
 import {
-  ExtractIcon,
-  FitPageIcon,
-  FitWidthIcon,
   FolderIcon,
   ImageIcon,
   MergeIcon,
   KeyboardIcon,
-  MinusIcon,
-  PlusIcon,
-  RotateLeftIcon,
-  RotateRightIcon,
-  LockIcon,
-  TrashIcon,
   UnlockIcon,
   UploadIcon,
   XIcon,
@@ -33,173 +24,126 @@ import { useLeave } from './parts/useLeave';
 import { Button, IconButton, cx } from './ui';
 import { tip } from './parts/tip';
 
-/** Floating bar shown while pages are selected. */
+/** Floating bar shown while pages are selected: the tools most used on them, and Delete on its own at the end. */
 export function SelectionBar() {
-  const selected = useStore((s) => s.selected);
-  const { rotate, remove, clearSelection } = useStore.getState();
-  if (selected.size === 0) return null;
-  const n = selected.size;
+  const n = useStore((s) => s.selected.size);
+  const ctx = useToolContext();
+  if (n === 0) return null;
+  const tool = (t: Tool, name: string) => (
+    <Button variant={t.group === 'delete' ? 'danger' : 'ghost'} aria-label={t.shortName} tip={t.hint(ctx)} shortcut={t.shortcut} onClick={() => t.run()}>
+      <t.icon className={cx('size-icon-md', t.group !== 'delete' && TONE[t.group])} />
+      <span className="max-sm:hidden">{name}</span>
+    </Button>
+  );
+  return <SelectionTools n={n} tool={tool} />;
+}
+
+function SelectionTools({ n, tool }: { n: number; tool: (t: Tool, name: string) => ReactNode }) {
+  const bar = useRef<HTMLDivElement>(null);
+  useLeave(bar, 'rise', { key: 'selection' });
   return (
     <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center px-4">
       <div
+        ref={bar}
         role="toolbar"
         aria-label="Selected pages"
-        className="anim-rise pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-elevated p-1 pl-3.5 shadow-xl shadow-black/20"
+        className="anim-rise pointer-events-auto flex items-center gap-0.5 rounded-xl border border-line bg-elevated p-1 shadow-xl shadow-black/20"
       >
-        <span className="mr-2 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{n} selected</span>
-        <Button onClick={() => rotate(selected, -90)} tip={`Rotate left (${keyLabel('rotateLeft')})`}>
-          <RotateLeftIcon width={16} height={16} />
-          <span className="max-sm:hidden">Left</span>
-        </Button>
-        <Button onClick={() => rotate(selected, 90)} tip={`Rotate right (${keyLabel('rotateRight')})`}>
-          <RotateRightIcon width={16} height={16} />
-          <span className="max-sm:hidden">Right</span>
-        </Button>
-        <Button onClick={() => exportSelected()} tip={`Save the selected pages as a new PDF (${keyLabel('exportSelected')})`}>
-          <ExtractIcon width={16} height={16} />
-          <span className="max-sm:hidden">Extract</span>
-        </Button>
-        <Button variant="danger" onClick={() => remove(selected)} tip={`Delete (${keyLabel('delete')})`}>
-          <TrashIcon width={16} height={16} />
-          <span className="max-sm:hidden">Delete</span>
-        </Button>
-        <div className="mx-1 h-5 w-px bg-line-strong" />
-        <IconButton label="Clear selection (Esc)" onClick={clearSelection}>
-          <XIcon width={16} height={16} />
+        <IconButton label="Clear selection" shortcut="clearSelection" onClick={() => useStore.getState().clearSelection()}>
+          <XIcon className="size-icon-md" />
         </IconButton>
+        <span className="mr-2 text-[13px] font-semibold whitespace-nowrap text-ink tabular-nums">{n} selected</span>
+        {tool(TOOLS.rotateLeft, 'Left')}
+        {tool(TOOLS.rotateRight, 'Right')}
+        {tool(TOOLS.duplicate, 'Duplicate')}
+        {tool(TOOLS.extractSelected, 'Extract')}
+        <div className="mx-2 h-5 w-px bg-line-strong" />
+        {tool(TOOLS.deletePages, 'Delete')}
       </div>
     </div>
   );
 }
 
-/**
- * Thumbnail size that fills the grid's width with readable pages: about 240 px each,
- * sized so the columns use the whole row (no leftover strip).
- */
-function fitThumbnails() {
-  const el = document.querySelector<HTMLElement>('[data-page-scroller]');
-  if (!el) return;
-  const avail = el.clientWidth - 40; // grid padding
-  const GAP = 8;
-  const CARD_PAD = 12;
-  const cols = Math.max(1, Math.round((avail + GAP) / (240 + CARD_PAD + GAP)));
-  const size = Math.floor((avail - (cols - 1) * GAP) / cols) - CARD_PAD;
-  useStore.getState().setThumbSize(Math.min(THUMB_MAX, size));
+/** A fact that opens the tool behind it. */
+function FactButton({ t, children }: { t: Tool; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={() => t.run()}
+      {...tip(t.name.replace('…', ''), { more: 'Click to change or remove it' })}
+      className="-mx-1.5 flex h-6 items-center gap-1 rounded-md px-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-500"
+    >
+      <t.icon className="size-icon-sm" />
+      {children}
+    </button>
+  );
 }
 
-/** Bottom bar of the document area: counts / page on the left, zoom on the right. */
-export function StatusBar() {
-  const ocrPending = useOcrPending();
-  const doc = useActiveDoc();
-  const selected = useStore((s) => s.selected.size);
-  const thumbSize = useStore((s) => s.thumbSize);
-  const zoom = useStore((s) => s.zoom);
-  const fit = useStore((s) => s.fit);
-  const { stepThumbSize, setThumbSize } = useStore.getState();
-  const selectedIds = useStore((s) => s.selected);
-  const sources = useStore((s) => s.sources);
-  const n = doc?.pages.length ?? 0;
-  const reading = doc?.view === 'read';
-  // The page the size readout describes: the reader's page, else the first selected, else page 1.
-  const focusIdx = !doc ? 0 : reading ? doc.readIndex : Math.max(0, doc.pages.findIndex((p) => selectedIds.has(p.id)));
-  const focus = doc?.pages[Math.min(focusIdx, n - 1)];
-  const info = usePageInfo(focus ? sources.get(focus.sourceId) : undefined, focus?.pageIndex ?? 0);
-  if (!doc) return null;
-  const zoomTo = (z: number) => (readerApi.zoomTo ? readerApi.zoomTo(z) : useStore.getState().setZoom(z));
-  const fileSize = doc.sourceId ? sources.get(doc.sourceId)?.bytes.length : undefined;
-  const vis = info && focus ? viewport(info, totalRotation(info, focus.rotation)) : null;
-  const paper = vis ? describePageSize(vis.width, vis.height) : null;
-
-  const Item = ({ children, className }: { children: React.ReactNode; className?: string }) => (
+function Fact({ children, className }: { children: ReactNode; className?: string }) {
+  return (
     <span className={cx('flex shrink-0 items-center gap-3 whitespace-nowrap', className)}>
       <span aria-hidden className="h-3 w-px bg-line-strong" />
       {children}
     </span>
   );
+}
+
+/** Facts about the file, left to right in the order they matter; the last ones go first in a narrow window. */
+export function StatusBar() {
+  const ocrPending = useOcrPending();
+  const doc = useActiveDoc();
+  const selected = useStore((s) => s.selected);
+  const sources = useStore((s) => s.sources);
+  const n = doc?.pages.length ?? 0;
+  const reading = doc?.view === 'read';
+  // The page the size is about: the reader's page, else the first selected, else page 1.
+  const focusIdx = !doc ? 0 : reading ? doc.readIndex : Math.max(0, doc.pages.findIndex((p) => selected.has(p.id)));
+  const focus = doc?.pages[Math.min(focusIdx, n - 1)];
+  const info = usePageInfo(focus ? sources.get(focus.sourceId) : undefined, focus?.pageIndex ?? 0);
+  if (!doc) return null;
+  const fileSize = doc.sourceId ? sources.get(doc.sourceId)?.bytes.length : undefined;
+  const vis = info && focus ? viewport(info, totalRotation(info, focus.rotation)) : null;
+  const paper = vis ? describePageSize(vis.width, vis.height) : null;
+  const saved = doc.dirty ? (doc.path ? 'Unsaved changes' : 'Not saved yet') : doc.path ? 'Saved' : '';
 
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-panel pr-2 pl-4 text-xs text-ink-muted tabular-nums">
-      <span className="flex min-w-0 items-center gap-3 overflow-hidden">
-        <span className="shrink-0 whitespace-nowrap text-ink">
-          {reading ? `Page ${Math.min(doc.readIndex + 1, n)} of ${n}` : `${n} page${n === 1 ? '' : 's'}`}
-        </span>
-        {!reading && selected > 0 && (
-          <Item className="text-accent-600 dark:text-accent-300">{selected} selected</Item>
-        )}
-        {paper && (
-          <Item className="max-md:hidden" >
-            <span {...tip(`Size of ${reading ? 'this' : selected ? 'the selected' : 'the first'} page`)}>
-              {paper.name ? `${paper.name} ${paper.orientation.toLowerCase()}` : paper.orientation} · {paper.mm}
-            </span>
-          </Item>
-        )}
-        {fileSize !== undefined && <Item className="max-lg:hidden">{formatBytes(fileSize)}</Item>}
-        {ocrPending > 0 && (
-          <Item className="max-md:hidden">
-            <span className="flex items-center gap-1.5" {...tip('Reading text on scanned pages, so it can be selected and copied')}>
-              <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-2 border-accent-500 border-t-transparent motion-safe:animate-spin" />
-              Reading text · {ocrPending} left
-            </span>
-          </Item>
-        )}
-        {doc.numbers && <Item className="max-lg:hidden text-tool-stamp"># Page numbers on</Item>}
-        {doc.protection && (
-          <Item className="max-md:hidden text-tool-secure">
-            <span className="flex items-center gap-1" {...tip('Saved with its password')}>
-              <LockIcon width={14} height={14} /> Password-protected
-            </span>
-          </Item>
-        )}
-        {doc.dirty && <Item className="max-sm:hidden text-status">Unsaved changes</Item>}
-        {doc.path && <Item className="min-w-0 shrink max-xl:hidden"><span className="truncate text-ink-faint" {...tip(doc.path)}>{doc.path}</span></Item>}
+    <footer className="flex h-8 shrink-0 items-center gap-3 overflow-hidden border-t border-line bg-panel px-4 text-xs text-ink-muted tabular-nums">
+      <span className="shrink-0 whitespace-nowrap text-ink">
+        {!reading && selected.size > 0 ? `${selected.size} of ${n} pages selected` : `${n} page${n === 1 ? '' : 's'}`}
       </span>
-      <div className="flex-1" />
-      {reading ? (
-        <div className="flex items-center gap-1" aria-label="Zoom">
-          <IconButton label={`Zoom out (${keyLabel('zoomOut')})`} className="h-6 w-6" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(nextZoomStep(zoom, -1))}>
-            <MinusIcon width={14} height={14} />
-          </IconButton>
-          <button
-            type="button"
-            {...tip(`Actual size (${keyLabel('actualSize')})`)}
-            onClick={() => zoomTo(1)}
-            className="h-6 w-12 rounded text-center font-medium text-ink tabular-nums hover:bg-hover"
-          >
-            {Math.round(zoom * 100)}%
-          </button>
-          <IconButton label={`Zoom in (${keyLabel('zoomIn')})`} className="h-6 w-6" disabled={zoom >= ZOOM_MAX} onClick={() => zoomTo(nextZoomStep(zoom, 1))}>
-            <PlusIcon width={14} height={14} />
-          </IconButton>
-          <IconButton label={`Fit page (${keyLabel('fitPage')})`} className="h-6 w-6" pressed={fit === 'page'} onClick={() => readerApi.fit?.('page')}>
-            <FitPageIcon width={14} height={14} />
-          </IconButton>
-          <IconButton label={`Fit width (${keyLabel('fitWidth')})`} className="h-6 w-6" pressed={fit === 'width'} onClick={() => readerApi.fit?.('width')}>
-            <FitWidthIcon width={14} height={14} />
-          </IconButton>
-        </div>
-      ) : (
-        <div className="flex items-center gap-1" aria-label="Thumbnail size">
-          <IconButton label="Fit pages to the width" className="h-6 w-6" onClick={fitThumbnails}>
-            <FitWidthIcon width={14} height={14} />
-          </IconButton>
-          <IconButton label={`Smaller thumbnails (${keyLabel('thumbsSmaller')})`} className="h-6 w-6" disabled={thumbSize <= THUMB_MIN} onClick={() => stepThumbSize(-1)}>
-            <MinusIcon width={14} height={14} />
-          </IconButton>
-          <input
-            type="range"
-            min={THUMB_MIN}
-            max={THUMB_MAX}
-            step={8}
-            value={thumbSize}
-            onChange={(e) => setThumbSize(Number(e.target.value))}
-            className="w-24 accent-accent-600"
-            aria-label="Thumbnail size"
-          />
-          <IconButton label={`Larger thumbnails (${keyLabel('thumbsBigger')})`} className="h-6 w-6" disabled={thumbSize >= THUMB_MAX} onClick={() => stepThumbSize(1)}>
-            <PlusIcon width={14} height={14} />
-          </IconButton>
-        </div>
+      {saved && <Fact className={doc.dirty ? 'text-status' : undefined}>{saved}</Fact>}
+      {paper && (
+        <Fact className="max-sm:hidden">
+          <span {...tip(`Size of ${reading ? 'this' : selected.size ? 'the selected' : 'the first'} page`)}>
+            {paper.name ? `${paper.name} ${paper.orientation.toLowerCase()}` : paper.orientation} · {paper.mm}
+          </span>
+        </Fact>
       )}
+      {fileSize !== undefined && <Fact className="max-md:hidden">{formatBytes(fileSize)}</Fact>}
+      {ocrPending > 0 && (
+        <Fact className="max-md:hidden">
+          <span className="flex items-center gap-1.5" {...tip('Reading text on scanned pages, so it can be selected and copied')}>
+            <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border-2 border-accent-500 border-t-transparent motion-safe:animate-spin" />
+            Reading text · {ocrPending} left
+          </span>
+        </Fact>
+      )}
+      {doc.numbers && (
+        <Fact className="text-tool-stamp">
+          <FactButton t={TOOLS.pageNumbers}>Page numbers</FactButton>
+        </Fact>
+      )}
+      {doc.watermark && (
+        <Fact className="text-tool-stamp">
+          <FactButton t={TOOLS.watermark}>Watermark</FactButton>
+        </Fact>
+      )}
+      {doc.protection && (
+        <Fact className="text-tool-secure">
+          <FactButton t={TOOLS.lock}>Password</FactButton>
+        </Fact>
+      )}
+      {doc.kind === 'merge' && !reading && <Fact className="max-lg:hidden">Each colour is a source file</Fact>}
     </footer>
   );
 }
