@@ -161,7 +161,7 @@ export const PageCard = memo(function PageCard(props: Props) {
       data-page-id={page.id}
       tabIndex={focusable && !IS_PHONE ? 0 : -1}
       className={cx(
-        'group relative scroll-mt-5 scroll-mb-24 rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-mid',
+        'group relative scroll-mt-5 scroll-mb-24 rounded-lg p-1.5 outline-none transition-[opacity,filter] duration-mid focus-visible:outline-solid',
         // The keyboard is here: around the whole card, so it can't be taken for the selection.
         'focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-ink',
         ghosted && 'opacity-35 saturate-50',

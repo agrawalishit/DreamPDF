@@ -131,7 +131,7 @@ export function ShortcutsDialog() {
         Click a shortcut and press the new keys (Esc cancels). <span className="text-ink-faint">+</span> adds a second shortcut for the
         same action; changed ones can be reset with ↺.
       </p>
-      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+      <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
         {groups.map((group) => (
           <section key={group}>
             <h3 className="mb-1.5 text-xs font-semibold text-ink-muted">{group}</h3>
@@ -146,12 +146,17 @@ export function ShortcutsDialog() {
                     <div className="group flex min-h-8 items-center justify-between gap-2 text-[13px] text-ink">
                       <span className={cx('min-w-0', changed && 'font-medium')}>
                         {d.label}
-                        {d.standard && (
-                          <span className="ml-1.5 text-xs font-normal text-ink-faint" {...tip('Most apps use these keys')}>
-                            Standard
+                        {(d.standard || changed) && (
+                          <span className="block text-xs font-normal">
+                            {d.standard && (
+                              <span className="text-ink-faint" {...tip('Most apps use these keys')}>
+                                Standard
+                              </span>
+                            )}
+                            {d.standard && changed && <span className="text-ink-faint"> · </span>}
+                            {changed && <span className="text-accent-600 dark:text-accent-300">changed</span>}
                           </span>
                         )}
-                        {changed && <span className="ml-1.5 text-xs font-normal text-accent-600 dark:text-accent-300">changed</span>}
                         {usualKey(d.id, overrides) && (
                           <span className="block text-xs font-normal text-ink-faint">Most apps use {usualKey(d.id, overrides)} for this.</span>
                         )}
@@ -232,7 +237,7 @@ export function ShortcutsDialog() {
               <li key={label} className="flex min-h-8 items-center justify-between gap-3 border-b border-line py-1 text-[13px] text-ink last:border-0">
                 <span>
                   {label}
-                  {standard && <span className="ml-1.5 text-xs text-ink-faint">Standard</span>}
+                  {standard && <span className="block text-xs text-ink-faint">Standard</span>}
                 </span>
                 <Keys keys={keys} />
               </li>
