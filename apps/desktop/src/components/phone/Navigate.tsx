@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import { haptic } from '../../lib/haptics';
-import { getDoc } from '../../lib/thumbnails';
+import { readOutline } from '../../lib/outline';
+import type { OutlineNode } from '../../lib/outlineMap';
 import { useStore, type Doc } from '../../store';
 import { ArrowUpIcon, BookIcon, XIcon } from '../icons';
 import { readerApi } from '../ReadView';
@@ -97,26 +98,17 @@ async function contentsOf(doc: Doc): Promise<Heading[]> {
   const sourceId = doc.sourceId ?? doc.pages[0]?.sourceId;
   const source = sourceId ? useStore.getState().sources.get(sourceId) : undefined;
   if (!source) return [];
-  const pdf = await getDoc(source);
-  const outline = await pdf.getOutline();
-  if (!outline?.length) return [];
+  const outline = await readOutline(source);
   const out: Heading[] = [];
-  const walk = async (items: typeof outline, depth: number) => {
+  const walk = (items: OutlineNode[], depth: number) => {
     for (const item of items) {
-      let page = -1;
-      try {
-        const dest = typeof item.dest === 'string' ? await pdf.getDestination(item.dest) : item.dest;
-        const ref = dest?.[0];
-        const index = typeof ref === 'number' ? ref : ref ? await pdf.getPageIndex(ref) : -1;
-        page = doc.pages.findIndex((p) => p.sourceId === source.id && p.pageIndex === index);
-      } catch {
-        // A heading that points nowhere is still shown, just not tappable.
-      }
+      // A heading that points nowhere is still shown, just not tappable.
+      const page = item.page === null ? -1 : doc.pages.findIndex((p) => p.sourceId === source.id && p.pageIndex === item.page);
       out.push({ title: item.title.trim() || 'Untitled', page, depth });
-      if (item.items?.length && depth < 3) await walk(item.items, depth + 1);
+      if (item.children.length && depth < 3) walk(item.children, depth + 1);
     }
   };
-  await walk(outline, 0);
+  walk(outline, 0);
   return out;
 }
 

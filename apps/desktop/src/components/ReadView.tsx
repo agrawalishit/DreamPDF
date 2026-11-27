@@ -25,6 +25,9 @@ import { IS_PHONE } from '../lib/phone';
 import { haptic } from '../lib/haptics';
 import { MenuList, cx, useDismiss } from './ui';
 import { tip } from './parts/tip';
+import { PageLinks } from './PageLinks';
+import { BackChip, travel } from './ReaderBack';
+import { noteJump, setTrail, trailOf, type Spot } from '../lib/readerHistory';
 
 // Space around the pages (px). On a phone the pages use the width, and clear the bars over them.
 const PAD = IS_PHONE ? 6 : 24;
@@ -121,6 +124,7 @@ export interface PageContext {
 
 /** Continuous, Acrobat-style reader for one document, with drawing tools. */
 export function ReadView({ doc }: { doc: Doc }) {
+  const docId = doc.id;
   const sources = useStore((s) => s.sources);
   const active = useStore((s) => s.activeId === doc.id);
   // Each file's own, whether or not it's the active one (split screen).
@@ -177,6 +181,8 @@ export function ReadView({ doc }: { doc: Doc }) {
   const fitRef = useRef(fit);
   fitRef.current = fit;
   live.current = { pages, sizes, ready };
+  const infosRef = useRef(infos);
+  infosRef.current = infos;
 
   // ---- navigation ---------------------------------------------------------
   const goTo = useCallback((i: number) => {
@@ -314,13 +320,99 @@ export function ReadView({ doc }: { doc: Doc }) {
     if (ready && pending.current !== null) goTo(pending.current);
   }, [zoom, ready, infos, goTo]);
 
+  // ---- back and forward (PC): every jump notes the exact spot it left -------------
+  /** Where the reader is now, exactly (lib/readerHistory.ts). */
+  const spotNow = useCallback((): Spot | null => {
+    const el = scrollRef.current;
+    const { pages } = live.current;
+    if (!el || !pages.length) return null;
+    // The page at the top, and the page being read (measured the way scrolling does).
+    let top = 0;
+    let read = 0;
+    const probe = el.scrollTop + el.clientHeight * 0.35;
+    pageEls.current.forEach((p, i) => {
+      if (!p || i >= pages.length) return;
+      if (p.offsetTop - GAP <= el.scrollTop + 1) top = i;
+      if (p.offsetTop <= probe) read = i;
+    });
+    const t = pageEls.current[top];
+    if (!t) return null;
+    const z = zoomOf(useStore.getState(), docId);
+    return {
+      pageId: pages[top]!.id,
+      fy: (el.scrollTop - t.offsetTop) / Math.max(1, t.offsetHeight),
+      fx: (el.scrollLeft - t.offsetLeft) / Math.max(1, t.offsetWidth),
+      zoom: z.zoom,
+      fit: z.fit,
+      readId: pages[read]?.id ?? pages[top]!.id,
+    };
+  }, [docId]);
+
+  /** A jump is about to happen: remember where from. */
+  const noteHere = useCallback(() => {
+    if (IS_PHONE) return; // the phone keeps its own (components/phone/Navigate.tsx)
+    const spot = spotNow();
+    if (spot) setTrail(docId, noteJump(trailOf(docId), spot), 'back');
+  }, [docId, spotNow]);
+
+  /**
+   * Jump to a page, or to a spot on it (PDF user space, from a link or the contents), noting
+   * where the reader was so Back can return there.
+   */
+  const jumpTo = useCallback((i: number, at?: { top: number; left: number | null }) => {
+    const el = scrollRef.current;
+    const target = pageEls.current[i];
+    const { pages, sizes, ready } = live.current;
+    if (!el || !target || !pages[i]) return;
+    const read = useStore.getState().docs.find((d) => d.id === docId)?.readIndex ?? 0;
+    if (i !== read || at) noteHere();
+    place.current = null;
+    if (!IS_PHONE) readerPlaces.delete(docId);
+    const vp = sizes[i];
+    if (at && vp && ready) {
+      // The spot goes to the top of the view, a little below the edge.
+      const info = infosRef.current[infoKey(pages[i]!)] ?? DEFAULT_PAGE;
+      const [, b = 0, , d = -1, , f = 0] = vp.transform;
+      const y = b * (at.left ?? info.view[0] ?? 0) + d * at.top + f;
+      pending.current = null;
+      el.scrollTop = target.offsetTop + Math.max(0, Math.min(vp.height, y)) * (target.offsetHeight / vp.height) - GAP;
+      useStore.getState().setReadIndex(i, docId);
+      return;
+    }
+    pending.current = i;
+    goTo(i);
+  }, [docId, goTo, noteHere]);
+
+  /** Back to a noted spot: the same page, place on it and zoom. */
+  const restore = useCallback((spot: Spot) => {
+    const el = scrollRef.current;
+    const { pages } = live.current;
+    const i = pages.findIndex((p) => p.id === spot.pageId);
+    const p = pageEls.current[i];
+    if (!el || !p) return;
+    pending.current = null;
+    place.current = null;
+    readerPlaces.delete(docId);
+    const s = useStore.getState();
+    const now = zoomOf(s, docId);
+    if (Math.abs(now.zoom - spot.zoom) < 0.001) {
+      el.scrollTop = p.offsetTop + spot.fy * p.offsetHeight;
+      el.scrollLeft = p.offsetLeft + spot.fx * p.offsetWidth;
+      if (now.fit !== spot.fit) s.setFileZoom(docId, { fit: spot.fit });
+    } else {
+      // Applied once the pages have their new size (the zoom layout effect).
+      anchor.current = { i, fx: spot.fx, fy: spot.fy, cx: 0, cy: 0 };
+      if (spot.fit) fitPageIndex.current = i;
+      s.setFileZoom(docId, { zoom: spot.zoom, fit: spot.fit });
+    }
+  }, [docId]);
+
   // Pages are in place: the zoom-in from the grid can start.
   useEffect(() => {
     if (ready) requestAnimationFrame(readerReady);
   }, [ready]);
 
   // Track the current page (and remember the spot) while scrolling.
-  const docId = doc.id;
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -469,8 +561,10 @@ export function ReadView({ doc }: { doc: Doc }) {
       else if (!IS_PHONE && /Space$/.test(c ?? '') && (is('screenDown') || is('screenUp'))) return;
       else if (is('screenDown')) act(() => (el.scrollTop += el.clientHeight * 0.9));
       else if (is('screenUp')) act(() => (el.scrollTop -= el.clientHeight * 0.9));
-      else if (is('firstPage')) act(() => goTo(0));
-      else if (is('lastPage')) act(() => goTo(last));
+      else if (is('firstPage')) act(() => jumpTo(0));
+      else if (is('lastPage')) act(() => jumpTo(last));
+      else if (!IS_PHONE && is('back')) act(() => travel(docId, 'back'));
+      else if (!IS_PHONE && is('forward')) act(() => travel(docId, 'forward'));
       else if (is('toggleRulers')) act(() => s.setRulers(!s.rulers));
       else if (is('toolBack') && s.tool !== 'pointer') s.setTool('pointer');
       else if (is('toolBack') && s.selected.size) s.clearSelection();
@@ -485,7 +579,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goTo, zoomAround, fitTo, docId]);
+  }, [goTo, zoomAround, fitTo, jumpTo, docId]);
 
   // Expose navigation to the toolbar/status bar (page box, zoom buttons).
   useEffect(() => {
@@ -495,12 +589,18 @@ export function ReadView({ doc }: { doc: Doc }) {
       // Asked for from outside the pages (page box, pages panel): hold that page from here on,
       // not the spot the file was opened at. (On a phone, Navigate.tsx lets go of the spot itself.)
       if (!IS_PHONE) {
+        // More than a page away (the page box, the pages panel): a jump, which Back undoes.
+        const read = useStore.getState().docs.find((d) => d.id === docId)?.readIndex ?? i;
+        if (Math.abs(i - read) > 1) noteHere();
         pending.current = i;
         place.current = null;
         readerPlaces.delete(docId);
       }
       goTo(i);
     };
+    api.jumpTo = jumpTo;
+    api.spot = spotNow;
+    api.restore = restore;
     api.zoomTo = (z) => zoomAround(z);
     api.zoomAt = (z, x, y) => zoomAround(z, x, y);
     api.fitWidthZoom = () => {
@@ -527,6 +627,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       const seen = px > el.scrollLeft + 24 && px < el.scrollLeft + el.clientWidth - 24;
       // Nearby spots glide there; far ones jump, so it doesn't scroll through the whole file.
       const near = Math.abs(top - el.scrollTop) < el.clientHeight * 1.5;
+      if (!near) noteHere();
       el.scrollTo({ top, left: seen ? el.scrollLeft : px - el.clientWidth / 2, behavior: near ? 'smooth' : 'instant' });
       return true;
     };
@@ -585,7 +686,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     return () => {
       apis.delete(docId);
     };
-  }, [goTo, zoomAround, fitTo, docId]);
+  }, [goTo, zoomAround, fitTo, docId, jumpTo, spotNow, restore, noteHere]);
 
   // ---- hand and pointer tools: drag the page to pan --------------------------
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -649,7 +750,15 @@ export function ReadView({ doc }: { doc: Doc }) {
   }, []);
 
   return (
-    <div className={cx('relative h-full', rulers && 'grid grid-cols-[20px_minmax(0,1fr)] grid-rows-[20px_minmax(0,1fr)]')}>
+    <div
+      className={cx('relative h-full', rulers && 'grid grid-cols-[20px_minmax(0,1fr)] grid-rows-[20px_minmax(0,1fr)]')}
+      // The mouse's back and forward buttons, as in a browser.
+      onMouseUp={(e) => {
+        if (IS_PHONE || (e.button !== 3 && e.button !== 4)) return;
+        e.preventDefault();
+        travel(doc.id, e.button === 3 ? 'back' : 'forward');
+      }}
+    >
     {rulers && <Rulers root={scrollRef} zoom={zoom} readIndex={doc.readIndex} />}
     <div
       ref={scrollRef}
@@ -673,6 +782,7 @@ export function ReadView({ doc }: { doc: Doc }) {
             ref={(el) => {
               pageEls.current[i] = el;
             }}
+            docId={doc.id}
             page={p}
             index={i}
             source={sources.get(p.sourceId)}
@@ -689,6 +799,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       </div>
     </div>
     {!IS_PHONE && <SpacePan scroller={scrollRef} docId={doc.id} />}
+    {!IS_PHONE && <BackChip doc={doc} />}
     {menu && pages[menu.index] && createPortal(<PageMenu doc={doc} index={menu.index} x={menu.x} y={menu.y} text={menu.text} menuRef={menuRef} onClose={closeMenu} />, document.body)}
     </div>
   );
@@ -798,10 +909,19 @@ interface ReaderApi {
   pageContext: (pageId: string) => PageContext | null;
   /** The page at this height on screen, or the nearest one. */
   pageAt: (x: number, y: number) => PageContext | null;
+  /** Jump to a page or a spot on it (PDF user space), noting the way back (PC). */
+  jumpTo: (i: number, at?: { top: number; left: number | null }) => void;
+  /** Exactly where the reader is. */
+  spot: () => Spot | null;
+  /** Back to a spot from `spot`. */
+  restore: (spot: Spot) => void;
 }
 
 /** One per reader on screen, by document: a split screen has two. */
 const apis = new Map<string, Partial<ReaderApi>>();
+
+/** The reader showing this document, if it's on screen. */
+export const readerFor = (docId: string): Partial<ReaderApi> | undefined => apis.get(docId);
 
 /** The page at a spot on screen, in whichever reader is there. */
 export function pageUnder(x: number, y: number): PageContext | null {
@@ -820,6 +940,7 @@ export const readerApi = new Proxy({} as Partial<ReaderApi>, {
 
 interface PageProps {
   ref: (el: HTMLDivElement | null) => void;
+  docId: string;
   page: PageRef;
   index: number;
   source: Source | undefined;
@@ -838,7 +959,7 @@ const HOVER_COLOR = '#8b3dff';
 const DEFAULT_BOX = { width: 200, height: 70 };
 const MIN_DRAG_PX = 8;
 
-const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zoom, tool, root, numbers, watermark, count, onMenu }: PageProps) {
+const ReaderPage = memo(function ReaderPage({ ref, docId, page, index, source, info, zoom, tool, root, numbers, watermark, count, onMenu }: PageProps) {
   const rotation = totalRotation(info, page.rotation);
   const vp = viewport(info, rotation);
   const width = vp.width * zoom;
@@ -920,6 +1041,7 @@ const ReaderPage = memo(function ReaderPage({ ref, page, index, source, info, zo
       <div ref={canvasHost} className="absolute inset-0" />
       {visible && <SearchHits pageId={page.id} info={info} rotation={rotation} zoom={zoom} />}
       <PageText source={source} pageIndex={page.pageIndex} rotation={rotation} zoom={zoom} visible={visible} selectable={tool === 'pointer' || (tool === 'highlighter' && !freehand)} marking={tool === 'highlighter'} />
+      <PageLinks docId={docId} source={source} pageIndex={page.pageIndex} index={index} info={info} rotation={rotation} zoom={zoom} on={visible && tool === 'pointer' && !IS_PHONE} />
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
       {watermark && <WatermarkOverlay opts={watermark} width={vp.width} height={vp.height} />}

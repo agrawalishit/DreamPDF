@@ -65,6 +65,8 @@ export const SHORTCUTS = [
   { id: 'screenUp', label: 'Screen up', group: 'Reader', scope: 'reader', defaults: ['PageUp', 'Shift+Space'], standard: false },
   { id: 'firstPage', label: 'First page', group: 'Reader', scope: 'reader', defaults: ['Home'], standard: true },
   { id: 'lastPage', label: 'Last page', group: 'Reader', scope: 'reader', defaults: ['End'], standard: true },
+  { id: 'back', label: 'Back to where you were', group: 'Reader', scope: 'reader', defaults: ['Alt+ArrowLeft'], standard: true },
+  { id: 'forward', label: 'Forward again', group: 'Reader', scope: 'reader', defaults: ['Alt+ArrowRight'], standard: true },
   { id: 'zoomIn', label: 'Zoom in', group: 'Reader', scope: 'reader', defaults: ['Ctrl+=', 'Ctrl+NumPlus'], standard: true },
   { id: 'zoomOut', label: 'Zoom out', group: 'Reader', scope: 'reader', defaults: ['Ctrl+-', 'Ctrl+NumMinus'], standard: true },
   { id: 'fitPage', label: 'Fit page', group: 'Reader', scope: 'reader', defaults: ['Ctrl+0'], standard: true },

@@ -13,7 +13,17 @@ import { Menu, MenuButton } from './parts/Menu';
 import { Thumb } from './PageCard';
 import { readerApi } from './ReadView';
 import { SideSlot } from './SideSlot';
-import { IconButton, cx, type MenuItem } from './ui';
+import { IconButton, Segmented, cx, type MenuItem } from './ui';
+import { create } from 'zustand';
+import { readOutline, wantsContents } from '../lib/outline';
+import { ContentsPanel } from './ContentsPanel';
+
+type RailTab = 'pages' | 'contents';
+
+/** The tab each file shows (Pages, unless it was changed or the file asks for its contents). */
+const useRailTab = create<{ tabs: Record<string, RailTab> }>(() => ({ tabs: {} }));
+const setRailTab = (docId: string, tab: RailTab) => useRailTab.setState((s) => ({ tabs: { ...s.tabs, [docId]: tab } }));
+const asked = new Set<string>();
 
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
@@ -120,12 +130,25 @@ export function PageRail({ width }: { width: number }) {
   const closeMenu = useCallback(() => setMenu(null), []);
   const pages = doc?.pages ?? [];
   const readIndex = doc?.readIndex ?? 0;
+  const tab = useRailTab((s) => (doc ? s.tabs[doc.id] : undefined)) ?? 'pages';
+  const sourceId = doc?.sourceId ?? pages[0]?.sourceId;
+
+  // A file that asks to open with its contents showing gets them, the first time only.
+  useEffect(() => {
+    const id = doc?.id;
+    const source = sourceId ? useStore.getState().sources.get(sourceId) : undefined;
+    if (!id || !source || asked.has(id)) return;
+    asked.add(id);
+    void (async () => {
+      if ((await wantsContents(source)) && (await readOutline(source)).length && !useRailTab.getState().tabs[id]) setRailTab(id, 'contents');
+    })();
+  }, [doc?.id, sourceId]);
 
   // Keep the page being read in view.
   useEffect(() => {
     const el = listRef.current?.querySelector(`[data-rail-index="${readIndex}"]`);
     el?.scrollIntoView({ block: 'nearest' });
-  }, [readIndex]);
+  }, [readIndex, tab]);
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   if (!doc) return null;
@@ -174,6 +197,7 @@ export function PageRail({ width }: { width: number }) {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (tab !== 'pages') return;
     const c = comboOf(e);
     if (matches(c, 'delete')) {
       e.preventDefault();
@@ -218,15 +242,27 @@ export function PageRail({ width }: { width: number }) {
       className="anim-fade flex h-full w-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card"
       onKeyDown={onKeyDown}
     >
-      <div className="flex shrink-0 items-center gap-1 py-1.5 pr-1.5 pl-3.5">
-        <h3 className="text-xs font-semibold text-ink">Pages</h3>
-        <span className="min-w-0 flex-1 truncate text-xs text-ink-faint tabular-nums">
-          {n > 0 ? `${n} of ${pages.length} selected` : pages.length}
-        </span>
+      <div className="flex shrink-0 items-center gap-1 py-1.5 pr-1.5 pl-1.5">
+        <Segmented
+          label="Show"
+          className="min-w-0 flex-1"
+          value={tab}
+          onChange={(t) => setRailTab(doc.id, t)}
+          options={[
+            { value: 'pages', label: 'Pages' },
+            { value: 'contents', label: 'Contents' },
+          ]}
+        />
         <IconButton label="Hide pages panel" className="h-7 w-7" onClick={() => setRailOpen(false)}>
           <XIcon width={14} height={14} />
         </IconButton>
       </div>
+      {tab === 'contents' ? (
+        <div className="flex min-h-0 flex-1 flex-col border-t border-line">
+          <ContentsPanel doc={doc} onShowPages={() => setRailTab(doc.id, 'pages')} />
+        </div>
+      ) : (
+      <>
       {/* Turning a page is what reading needs; the rest is one step behind. */}
       <div role="toolbar" aria-label={`Tools for ${what}`} className="flex shrink-0 items-center gap-0.5 border-y border-line px-1.5 py-1">
         {[TOOLS.rotateLeft, TOOLS.rotateRight].map((t) => (
@@ -234,7 +270,7 @@ export function PageRail({ width }: { width: number }) {
             <t.icon className={cx('size-icon-md', TONE[t.group])} />
           </IconButton>
         ))}
-        <span className="min-w-0 flex-1 truncate px-1 text-xs text-ink-faint">{n > 0 ? '' : 'This page'}</span>
+        <span className="min-w-0 flex-1 truncate px-1 text-xs text-ink-faint tabular-nums">{n > 0 ? `${n} of ${pages.length} selected` : `Page ${readIndex + 1} of ${pages.length}`}</span>
         <MenuButton items={() => others(false)} align="end" aria-label={`More for ${what}`} tip={`More for ${what}`} disabled={!pages.length} className="h-7 w-7 px-0">
           <MoreIcon className="size-icon-md" />
         </MenuButton>
@@ -268,6 +304,8 @@ export function PageRail({ width }: { width: number }) {
       <p className="shrink-0 border-t border-line px-3 py-1.5 text-xs leading-snug text-ink-faint">
         Drag to reorder · Ctrl/Shift+click to select
       </p>
+      </>
+      )}
 
       {menu && <Menu at={menu} items={others(true)} onClose={closeMenu} label={`Tools for ${what}`} />}
     </aside>
