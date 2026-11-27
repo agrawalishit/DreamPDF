@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import { opening, useStore, zoomOf, type Doc, type State } from '../store';
-import { fileAccess, isTauri } from './fileAccess';
+import { fileAccess, isTauri, type PickedFile } from './fileAccess';
 import { IS_PHONE } from './phone';
 import { prefs } from './prefs';
-import { capped, readList, sameSpot, spotOf, withEntry, type RecentFile } from './recentList';
+import { browserLink, capped, readList, relinked, restored, sameSpot, spotOf, withEntry, type RecentFile } from './recentList';
 import { getThumbnail } from './thumbnails';
 import { readerPlaces } from './viewTransition';
 
@@ -29,33 +29,75 @@ const keeper = IS_PHONE ? undefined : fileAccess.recents;
 
 interface RecentState {
   files: RecentFile[];
+  /** The list is there: an empty one really is empty. */
+  ready: boolean;
   /** Files on the list that weren't there when last checked (`checkMissing`). */
   missing: Set<string>;
-  remove(link: string): void;
-  setPinned(link: string, pinned: boolean): void;
-  /** Forget everything except pinned files. */
-  clear(): void;
+  /** Those of which only DreamPDF's own copy was. */
+  copyOnly: Set<string>;
+  /**
+   * Forget a file. False, with nothing done, if DreamPDF's copy is all that's left of it
+   * (`force` deletes that too).
+   */
+  remove(link: string, force?: boolean): Promise<boolean>;
+  /** Pin (a copy is kept) or unpin (the copy goes). `done` as for `remove`; `copied`: there's a copy now. */
+  setPinned(link: string, pinned: boolean, force?: boolean): Promise<{ done: boolean; copied: boolean }>;
+  /** Forget everything except pinned files. Returns what was forgotten. */
+  clear(): RecentFile[];
+  /** Put back what was just removed or cleared. */
+  restore(files: RecentFile[]): void;
+  /** A missing file was found again at another place. */
+  relink(link: string, file: PickedFile): Promise<void>;
 }
 
 export const useRecent = create<RecentState>()((set, get) => ({
   files: IS_PHONE ? readList(read(KEY)) : [],
+  ready: IS_PHONE,
   missing: new Set(),
-  remove(link) {
+  copyOnly: new Set(),
+  async remove(link, force = false) {
     const gone = get().files.find((f) => f.link === link);
-    put(get().files.filter((f) => f !== gone));
-    quietly(keeper?.remove(link));
+    // With a copy the keeper has a say; everything else goes at once.
+    if (keeper && gone?.stored) {
+      if (!(await keeper.remove(link, force))) return false;
+    } else quietly(keeper?.remove(link));
+    put(get().files.filter((f) => f.link !== link));
     // Give back the lasting access (Android caps how many an app keeps), unless it's open.
     for (const l of new Set([link, gone?.kept])) {
       if (l && !useStore.getState().docs.some((d) => d.path === l)) window.DreamPdfAndroid?.release?.(l);
     }
+    return true;
   },
-  setPinned(link, pinned) {
-    put(capped(get().files.map((f) => (f.link === link ? { ...f, pinned } : f))));
-    quietly(keeper?.pin(link, pinned));
+  async setPinned(link, pinned, force = false) {
+    const change = (patch: Partial<RecentFile>) => put(capped(get().files.map((f) => (f.link === link ? { ...f, ...patch } : f))));
+    const was = get().files.find((f) => f.link === link);
+    if (!keeper || pinned || !was?.stored) change({ pinned });
+    if (!keeper) return { done: true, copied: false };
+    try {
+      const { done, stored } = await keeper.pin(link, pinned, force);
+      if (done) change({ pinned, stored: stored ?? undefined });
+      return { done, copied: !!stored };
+    } catch (e) {
+      change({ pinned: was?.pinned });
+      throw e;
+    }
   },
   clear() {
+    const gone = get().files.filter((f) => !f.pinned);
     put(get().files.filter((f) => f.pinned));
     quietly(keeper?.clear());
+    return gone;
+  },
+  restore(files) {
+    put(restored(get().files, files));
+    quietly(keeper?.restore(files.map((f) => f.link)));
+  },
+  async relink(link, file) {
+    await keeper?.relink(link, file);
+    const to = file.path ?? browserLink(file.name, file.bytes.length);
+    const without = (s: Set<string>) => new Set([...s].filter((l) => l !== link && l !== to));
+    set({ missing: without(get().missing), copyOnly: without(get().copyOnly) });
+    put(relinked(get().files, link, to, file.name));
   },
 }));
 
@@ -95,9 +137,13 @@ export function recentReady(): Promise<void> {
         const saved = files.find((f) => sameLink(n.link, f.link));
         return { ...n, pinned: saved?.pinned, stored: saved?.stored };
       });
-      useRecent.setState({ files: capped([...now, ...files.filter((f) => !now.some((n) => sameLink(n.link, f.link)))]) });
+      useRecent.setState({ ready: true, files: capped([...now, ...files.filter((f) => !now.some((n) => sameLink(n.link, f.link)))]) });
     },
-    () => undefined,
+    () => {
+      // Tried again the next time it's needed.
+      loading = null;
+      useRecent.setState({ ready: true });
+    },
   );
   return Promise.race([loading, new Promise<void>((r) => setTimeout(r, 400))]);
 }
@@ -106,8 +152,22 @@ export function recentReady(): Promise<void> {
 export async function checkMissing(): Promise<void> {
   if (!keeper) return;
   await recentReady();
-  const missing = await keeper.missing().catch(() => null);
-  if (missing) useRecent.setState({ missing: new Set(missing) });
+  const now = await keeper.missing().catch(() => null);
+  if (now) useRecent.setState({ missing: new Set(now.gone), copyOnly: new Set(now.copyOnly) });
+}
+
+let pictures: Promise<void> | null = null;
+/** Bring in the pictures, once, after the list is on screen. */
+export function loadPictures(): Promise<void> {
+  if (!keeper) return Promise.resolve();
+  pictures ??= (async () => {
+    await recentReady();
+    const all = await keeper.pictures();
+    useRecent.setState({ files: useRecent.getState().files.map((f) => (f.thumb || f.locked || !all[f.link] ? f : { ...f, thumb: all[f.link] })) });
+  })().catch(() => {
+    pictures = null;
+  });
+  return pictures;
 }
 
 /** Windows doesn't tell "Notes.pdf" and "notes.pdf" apart. */
@@ -115,13 +175,13 @@ const sameLink = (a: string, b: string) => a === b || (!IS_PHONE && a.toLowerCas
 
 const sizeOf = (doc: Doc) => (doc.sourceId ? useStore.getState().sources.get(doc.sourceId)?.bytes.length : undefined);
 
-/** What an open file is remembered by, if it can be. */
-function linkOf(doc: Doc): string | undefined {
-  if (doc.path) return doc.path;
+/** What an open file is remembered by, if it can be. DreamPDF's copy stands for its original. */
+export function linkOf(doc: Doc): string | undefined {
+  if (doc.path) return useRecent.getState().files.find((f) => f.stored && sameLink(f.stored, doc.path!))?.link ?? doc.path;
   // In a browser files have no path: name and size stand in for it.
   const s = useStore.getState();
   if (isTauri() || IS_PHONE || doc.kind !== 'file' || !doc.sourceId || s.images[doc.sourceId]) return undefined;
-  return `browser:${sizeOf(doc)}:${doc.name}`;
+  return browserLink(doc.name, sizeOf(doc) ?? 0);
 }
 
 /** The entry for an open file: by its link, else (phone) by name and size. */
@@ -140,16 +200,18 @@ export const isKept = (link: string): boolean => !!window.DreamPdfAndroid?.isKep
 opening.spotFor = (doc, size) => {
   if (!IS_PHONE && !prefs.get('resume')) return undefined;
   const entry = entryFor(doc, size);
-  return entry && spotOf(entry, doc.pages.length, IS_PHONE);
+  // Never opened since the list was kept (a pin that was a bookmark): nothing is known yet.
+  if (!entry || (!IS_PHONE && !entry.pages)) return undefined;
+  return spotOf(entry, doc.pages.length, IS_PHONE);
 };
 
-/** A small picture of the first page for the list (best effort). */
+/** A small picture of the first page for the list (best effort); bigger on a PC, for Home's cards. */
 async function thumbFor(doc: Doc): Promise<string | undefined> {
   const first = doc.pages[0];
   const source = first && useStore.getState().sources.get(first.sourceId);
   if (!source) return undefined;
   try {
-    const url = await getThumbnail(source, first.pageIndex, 96);
+    const url = await getThumbnail(source, first.pageIndex, IS_PHONE ? 96 : 224);
     const blob = await (await fetch(url)).blob();
     return await new Promise<string>((resolve, reject) => {
       const r = new FileReader();
@@ -236,6 +298,7 @@ export function trackRecentFiles(): () => void {
     };
     // On a PC a locked file leaves no readable picture behind.
     const bare = !IS_PHONE && !!doc.protection;
+    if (!IS_PHONE) entry.locked = bare;
     if (bare) entry.thumb = undefined;
     put(withEntry(useRecent.getState().files, entry, (f) => f === old));
     const bytes = doc.sourceId ? useStore.getState().sources.get(doc.sourceId)?.bytes : undefined;
@@ -246,17 +309,32 @@ export function trackRecentFiles(): () => void {
       if (!thumb) return;
       const files = useRecent.getState().files;
       const now = files.find((f) => f.link === link);
-      if (!now || now.thumb === thumb) return;
+      // Locked meanwhile: no picture after all.
+      if (!now || now.thumb === thumb || now.locked) return;
       put(files.map((f) => (f === now ? { ...f, thumb } : f)));
       quietly(keeper?.put([{ ...now, thumb }]));
     });
   };
 
+  /** A password was set: from now on no picture of it is kept. */
+  const hidePicture = (link: string) => {
+    const now = useRecent.getState().files.find((f) => f.link === link);
+    if (!now || now.locked) return;
+    const next = { ...now, thumb: undefined, locked: true };
+    put(useRecent.getState().files.map((f) => (f === now ? next : f)));
+    quietly(keeper?.put([{ ...next, thumb: '' }]));
+  };
+
   const unsub = useStore.subscribe((s, prev) => {
     if (s.docs !== prev.docs) {
       for (const d of s.docs) {
+        // Looked up only for a file that's new here or went somewhere else.
+        const was = prev.docs.find((o) => o.id === d.id);
+        if (listed.has(d.id) && was?.path === d.path && was?.protection === d.protection) continue;
         const link = linkOf(d);
-        if (link && listed.get(d.id) !== link) record(d, link);
+        if (!link) continue;
+        if (listed.get(d.id) !== link) record(d, link);
+        else if (!IS_PHONE && d.protection) hidePicture(link);
       }
       const closed = prev.docs.filter((d) => listed.has(d.id) && !s.docs.some((o) => o.id === d.id));
       if (closed.length) {
@@ -281,3 +359,6 @@ export function trackRecentFiles(): () => void {
     window.removeEventListener('pagehide', rememberNow);
   };
 }
+
+// Asked for before anything is drawn, so Home has it from its first picture.
+if (!IS_PHONE) void recentReady();

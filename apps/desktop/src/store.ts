@@ -19,7 +19,6 @@ import {
   type TextFont,
 } from '@dreampdf/engine';
 import { DEFAULT_WATERMARK, type ShapeType, type WatermarkOptions } from '@dreampdf/engine';
-import type { Bookmark } from './lib/fileAccess';
 import type { Guides } from './lib/snap';
 import { gridPlaces, noteTransition, readerPlaces, type ReaderPlace } from './lib/viewTransition';
 import { IS_PHONE } from './lib/phone';
@@ -397,8 +396,6 @@ export interface State {
   thumbSize: number;
   sidebarOpen: boolean;
   sidebarWidth: number;
-  sidebarTab: 'files' | 'bookmarks';
-  bookmarks: Bookmark[];
   /** Right-hand preview + page info panel (pages view). */
   previewOpen: boolean;
   previewWidth: number;
@@ -501,8 +498,6 @@ export interface State {
   stepThumbSize(direction: 1 | -1): void;
   setSidebarOpen(open: boolean): void;
   setSidebarWidth(px: number): void;
-  setSidebarTab(tab: 'files' | 'bookmarks'): void;
-  setBookmarks(list: Bookmark[]): void;
   setPreviewOpen(open: boolean): void;
   setPreviewWidth(px: number): void;
   setPrintPinned(pinned: boolean): void;
@@ -616,7 +611,7 @@ export const useStore = create<State>()((rawSet, get, api) => {
     colors: {},
     docs: [],
     activeId: null,
-    place: 'file',
+    place: 'home',
     closed: [],
     selected: new Set(),
     anchor: null,
@@ -650,8 +645,6 @@ export const useStore = create<State>()((rawSet, get, api) => {
     thumbSize: 168,
     sidebarOpen: window.innerWidth >= 900,
     sidebarWidth: savedSidebarWidth(),
-    sidebarTab: 'files',
-    bookmarks: [],
     previewOpen: savedPreviewOpen() && window.innerWidth >= 1100,
     previewWidth: savedPreviewWidth(),
     railOpen: savedRail() && window.innerWidth >= 900,
@@ -734,7 +727,7 @@ export const useStore = create<State>()((rawSet, get, api) => {
       const other = inSplit ? (split.left === id ? split.right : split.left) : null;
       const nextActive = activeId === id ? (other ?? rest[Math.min(i, rest.length - 1)]?.id ?? null) : activeId;
       const { [id]: _, ...zoomsLeft } = zooms;
-      set({ docs: rest, activeId: nextActive, zooms: zoomsLeft, closed: closed.slice(-CLOSED_LIMIT), ...(activeId === id ? { selected: new Set(), anchor: null } : {}), ...(inSplit ? { split: null } : {}) });
+      set({ docs: rest, activeId: nextActive, ...(nextActive ? {} : { place: 'home' as const }), zooms: zoomsLeft, closed: closed.slice(-CLOSED_LIMIT), ...(activeId === id ? { selected: new Set(), anchor: null } : {}), ...(inSplit ? { split: null } : {}) });
       if (!keep) forget(id);
       closed.slice(0, -CLOSED_LIMIT).forEach((c) => forget(c.doc.id));
     },
@@ -1081,8 +1074,6 @@ export const useStore = create<State>()((rawSet, get, api) => {
         /* storage unavailable */
       }
     },
-    setSidebarTab: (sidebarTab) => set({ sidebarTab }),
-    setBookmarks: (bookmarks) => set({ bookmarks }),
     setPreviewOpen(previewOpen) {
       set({ previewOpen });
       try {

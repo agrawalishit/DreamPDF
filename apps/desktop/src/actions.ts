@@ -10,12 +10,12 @@ import {
   type PageRef,
 } from '@dreampdf/engine';
 import { invoke } from '@tauri-apps/api/core';
-import { confirmAction } from './lib/confirm';
+import { ask, confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
 import { bakeImageMarks } from './lib/markImage';
 import { IS_PHONE } from './lib/phone';
 import { prefs } from './lib/prefs';
-import { recentReady, rememberNow, useRecent } from './lib/recent';
+import { linkOf, recentReady, rememberNow, useRecent } from './lib/recent';
 import { readerPlaces } from './lib/viewTransition';
 import { ocrLines } from './lib/ocr';
 import { renderForPrint } from './lib/print';
@@ -406,11 +406,18 @@ export async function reopenClosed(): Promise<boolean> {
   return true;
 }
 
-/** Open a file from the Recent list on a PC (or show it if it's open). False if it's gone, which is said. */
+/** Whether `link` (or DreamPDF's copy of it) is open, and as what. */
+export function openDocFor(link: string): Doc | undefined {
+  return useStore.getState().docs.find((d) => linkOf(d) === link);
+}
+
+/**
+ * Open a file from the Recent list on a PC (or show it if it's open). False if it's gone: then
+ * the choice is to find it or take it off the list.
+ */
 export async function openRecent(link: string): Promise<boolean> {
   const s = useStore.getState();
-  const entry = useRecent.getState().files.find((f) => f.link === link);
-  const open = s.docs.find((d) => d.path === link || (entry?.stored && d.path === entry.stored));
+  const open = openDocFor(link);
   if (open) {
     s.activate(open.id);
     return true;
@@ -421,72 +428,117 @@ export async function openRecent(link: string): Promise<boolean> {
     if (file) missing.delete(link);
     else missing.add(link);
     useRecent.setState({ missing });
-    if (file) {
-      await openFiles([file]);
-      return true;
-    }
-    const name = entry?.name ?? baseName(link);
-    s.toast('error', `"${name}" isn't where it was. It may have been moved, renamed or deleted, or its drive isn't connected.`, {
-      label: 'Remove from list',
-      run: () => useRecent.getState().remove(link),
-    });
+    if (!file) return await askAboutMissing(link);
+    const before = s.docs.length;
+    await openFiles([file]);
+    const opened = useStore.getState().docs.length > before;
+    if (opened && file.path && file.path !== link) s.toast('info', `The original was moved or deleted, so DreamPDF's copy of "${file.name}" was opened.`);
+    return opened;
   } catch (e) {
     s.toast('error', errorText(e));
   }
   return false;
 }
 
-// ---- bookmarks ----------------------------------------------------------------
+const recentName = (link: string) => useRecent.getState().files.find((f) => f.link === link)?.name ?? baseName(link);
 
-export async function loadBookmarks(): Promise<void> {
-  const list = await fileAccess.bookmarks?.list().catch(() => null);
-  if (list) useStore.getState().setBookmarks(list);
+async function askAboutMissing(link: string): Promise<boolean> {
+  const choice = await ask({
+    title: `"${recentName(link)}" isn't where it was`,
+    body: "It may have been moved, renamed or deleted, or its drive isn't connected.",
+    choices: [
+      { id: 'find', label: 'Find it…' },
+      { id: 'remove', label: 'Remove from list' },
+    ],
+  });
+  if (choice === 'find') return findRecent(link);
+  if (choice === 'remove') await removeRecent(link);
+  return false;
 }
 
-export const isBookmarked = (path: string | undefined) =>
-  !!path && useStore.getState().bookmarks.some((b) => b.path === path);
-
-/** A document opened from DreamPDF's saved copy belongs to the original's bookmark. */
-const bookmarkKey = (path: string) => useStore.getState().bookmarks.find((b) => b.stored === path)?.path ?? path;
-
-/** Bookmark the document's file, or remove the bookmark. */
-export async function toggleBookmark(docPath: string): Promise<void> {
-  const path = bookmarkKey(docPath);
-  const bm = fileAccess.bookmarks;
-  if (!bm) return;
-  const s = useStore.getState();
+/** Choose where a missing file is now, and open it. It keeps its pin and its page. */
+export async function findRecent(link: string): Promise<boolean> {
+  const [file] = await pick();
+  if (!file) return false;
   try {
-    const on = isBookmarked(path);
-    if (
-      on &&
-      !(await confirmAction(
-        `Remove "${baseName(path)}" from bookmarks?\n\nDreamPDF's saved copy is deleted. Your original file is not touched.`,
-        'Remove',
-      ))
-    ) {
+    await useRecent.getState().relink(link, file);
+  } catch (e) {
+    useStore.getState().toast('error', errorText(e));
+    return false;
+  }
+  await openFiles([file]);
+  return true;
+}
+
+/** Take a file off the list (the file isn't touched), with Undo. */
+export async function removeRecent(link: string): Promise<void> {
+  const s = useStore.getState();
+  const r = useRecent.getState();
+  const entry = r.files.find((f) => f.link === link);
+  if (!entry) return;
+  try {
+    if (await r.remove(link)) {
+      s.toast('info', `"${entry.name}" is off the list`, { label: 'Undo', run: () => r.restore([entry]) });
+    } else if (await askAboutOnlyCopy(entry.name, 'Remove and delete the copy')) {
+      await r.remove(link, true);
+    }
+  } catch (e) {
+    s.toast('error', errorText(e));
+  }
+}
+
+const askAboutOnlyCopy = async (name: string, label: string) =>
+  (await ask({
+    title: `Delete the only copy of "${name}"?`,
+    body: 'The original was moved or deleted. DreamPDF\'s own copy, kept because the file was pinned, would go too. To keep it, open it and save a copy first.',
+    choices: [{ id: 'delete', label, danger: true }],
+  })) === 'delete';
+
+/** Pin a file to Home (DreamPDF keeps a copy), or unpin it. */
+export async function togglePin(link: string): Promise<void> {
+  const s = useStore.getState();
+  const r = useRecent.getState();
+  const entry = r.files.find((f) => f.link === link);
+  if (!entry) return;
+  try {
+    if (!entry.pinned) {
+      const { copied } = await r.setPinned(link, true);
+      s.toast('info', `"${entry.name}" is pinned to Home${copied ? '. DreamPDF keeps a copy, in case it gets moved or deleted.' : ''}`);
       return;
     }
-    s.setBookmarks(await (on ? bm.remove(path) : bm.add(path)));
-    s.toast('info', on ? 'Bookmark removed' : `Bookmarked ${baseName(path)} · a copy is saved in DreamPDF`);
+    const { done } = await r.setPinned(link, false);
+    if (done) s.toast('info', `"${entry.name}" is no longer pinned`, { label: 'Undo', run: () => void r.setPinned(link, true).catch(() => undefined) });
+    else if (await askAboutOnlyCopy(entry.name, 'Unpin and delete the copy')) await r.setPinned(link, false, true);
   } catch (e) {
     s.toast('error', errorText(e));
   }
 }
 
-/** Open a bookmarked file (or switch to it if it's already open). */
-export async function openBookmark(path: string): Promise<void> {
-  const bm = fileAccess.bookmarks;
-  if (!bm) return;
+/** Forget all recent files but the pinned ones, with Undo. */
+export function clearRecent(): void {
+  const r = useRecent.getState();
+  const gone = r.clear();
+  if (!gone.length) return;
+  const what = gone.length === 1 ? '1 recent file' : `${gone.length} recent files`;
+  useStore.getState().toast('info', `Cleared ${what}. The files themselves aren't touched.`, { label: 'Undo', run: () => r.restore(gone) });
+}
+
+/** Open a file from the Recent list beside the one that is open. */
+export async function openRecentBeside(link: string): Promise<void> {
+  const before = useStore.getState().activeId;
+  if (!(await openRecent(link))) return;
   const s = useStore.getState();
-  const stored = s.bookmarks.find((b) => b.path === path)?.stored;
-  const open = s.docs.find((d) => d.path === path || (stored && d.path === stored));
-  if (open) return s.activate(open.id);
-  try {
-    const file = await bm.open(path);
-    await openFiles(await fileAccess.readOpened([file]));
-    if (file.path !== path) s.toast('info', "The original was moved or deleted, so DreamPDF's saved copy was opened.");
-  } catch (e) {
-    s.toast('error', errorText(e));
-  }
-  loadBookmarks();
+  const opened = openDocFor(link)?.id;
+  if (!before || !opened || before === opened || !s.docs.some((d) => d.id === before)) return;
+  if (s.split) return;
+  s.activate(before);
+  s.openSplit(opened);
+}
+
+/** For a tool that needs a file: choose one, open it, then go on with it. Nothing if none was opened. */
+export async function pickThen(go: (doc: Doc) => void): Promise<void> {
+  const before = new Set(useStore.getState().docs.map((d) => d.id));
+  await openFiles(await pick());
+  const doc = getActiveDoc();
+  if (doc && !before.has(doc.id)) go(doc);
 }

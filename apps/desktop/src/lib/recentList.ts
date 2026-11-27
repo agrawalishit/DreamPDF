@@ -24,11 +24,10 @@ export interface RecentFile {
   at: number;
   /** Kept at hand by the user: never pushed out of the list. */
   pinned?: boolean;
-  /**
-   * DreamPDF's own copy of the file, which opens if the original is gone. Nothing sets it yet:
-   * it's how bookmarks become pinned files (see recent.rs).
-   */
+  /** PC: DreamPDF's own copy of a pinned file, which opens if the original is gone. */
   stored?: string;
+  /** It has a password, so no picture of it is kept (PC). */
+  locked?: boolean;
 }
 
 /** How many files are remembered, besides pinned ones. */
@@ -43,6 +42,29 @@ export function capped(files: RecentFile[], max = RECENT_MAX): RecentFile[] {
 /** `entry` at the top, in place of the entries it replaces. */
 export const withEntry = (files: RecentFile[], entry: RecentFile, replaces: (f: RecentFile) => boolean, max = RECENT_MAX) =>
   capped([entry, ...files.filter((f) => !replaces(f) && f.link !== entry.link)], max);
+
+/** Entries that were removed, back where they were: the list is newest first. */
+export function restored(files: RecentFile[], back: RecentFile[]): RecentFile[] {
+  const out = [...files];
+  for (const f of back) {
+    if (out.some((o) => o.link === f.link)) continue;
+    const i = out.findIndex((o) => o.at < f.at);
+    out.splice(i < 0 ? out.length : i, 0, f);
+  }
+  return out;
+}
+
+/** A missing file was found at `to`: its entry goes on there, in place of one that was there already. */
+export function relinked(files: RecentFile[], from: string, to: string, name: string): RecentFile[] {
+  const entry = files.find((f) => f.link === from);
+  if (!entry) return files;
+  const other = files.find((f) => f.link === to && f !== entry);
+  const next = { ...entry, link: to, name, pinned: entry.pinned || other?.pinned, stored: entry.stored ?? other?.stored };
+  return files.filter((f) => f !== other).map((f) => (f === entry ? next : f));
+}
+
+/** How a file is known in a browser, where files have no path. */
+export const browserLink = (name: string, size: number) => `browser:${size}:${name}`;
 
 export const samePlace = (a: RecentFile['place'], b: RecentFile['place']) =>
   a === b || (!!a && !!b && a.top === b.top && a.fy === b.fy && a.fx === b.fx && a.fitPage === b.fitPage);
