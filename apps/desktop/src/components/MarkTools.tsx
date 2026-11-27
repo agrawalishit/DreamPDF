@@ -215,9 +215,11 @@ function MoreTools({ tools }: { tools: Tool[] }) {
       tip="More tools"
       pressed={on || undefined}
       aria-pressed={undefined}
-      className="h-8 w-8 px-0"
+      className={cx('h-8 px-0', on ? 'w-12 gap-0.5' : 'w-8')}
     >
       <Icon className="size-icon-lg" />
+      {/* The tool in use stands in for the menu's icon: the arrow says there are more. */}
+      {on && <ChevronDownIcon className="size-icon-sm" />}
     </MenuButton>
   );
 }
