@@ -10,7 +10,7 @@ import {
   type PageRef,
 } from '@dreampdf/engine';
 import { invoke } from '@tauri-apps/api/core';
-import { confirmAction } from './lib/confirm';
+import { ask, confirmAction } from './lib/confirm';
 import { baseName, fileAccess, isTauri, type PickedFile } from './lib/fileAccess';
 import { bakeImageMarks } from './lib/markImage';
 import { IS_PHONE } from './lib/phone';
@@ -22,6 +22,7 @@ import { renderForPrint } from './lib/print';
 import { textFontsReady } from './lib/textFonts';
 import { loadLocked, loadSources, stripExtension, type Loaded } from './lib/sources';
 import { askPassword } from './components/PasswordPrompt';
+import { canSave, staysOpen, unsavedOf, unsavedQuestion, type Leaving, type SaveResult } from './lib/unsaved';
 import { invalidateSource } from './lib/thumbnails';
 import { getActiveDoc, useStore, type Doc } from './store';
 
@@ -182,14 +183,16 @@ async function buildForSave(doc: Doc): Promise<Uint8Array> {
   return doc.protection ? encryptPdf(bytes, doc.protection) : bytes;
 }
 
+/** Where it went, in words: Android hands back a link, not a place anyone would recognise. */
+const shownPlace = (where: string) => (where.startsWith('content://') ? baseName(where) || 'your phone' : where);
+
 export async function run(label: string, task: () => Promise<string | null>, success: (where: string) => string) {
   const s = useStore.getState();
   s.setBusy(label);
   try {
     const where = await task();
     if (where) {
-      // Android hands back a link, not a place anyone would recognise.
-      s.toast('success', success(where.startsWith('content://') ? baseName(where) || 'your phone' : where));
+      s.toast('success', success(shownPlace(where)));
       return where;
     }
   } catch (e) {
@@ -207,20 +210,34 @@ export function docFileName(doc: Doc | undefined = getActiveDoc(), suffix = ''):
   return `${base}${suffix}.pdf`;
 }
 
-/** Save as a new file; the document then saves there from now on. */
+/** Write a document to a new file; it then saves there from now on. */
+async function writeCopy(doc: Doc): Promise<SaveResult> {
+  if (doc.pages.length === 0) return 'cancelled';
+  const suggested = docFileName(doc, doc.path ? ' (copy)' : '');
+  const s = useStore.getState();
+  s.setBusy('Building PDF…');
+  try {
+    const where = await fileAccess.saveFile({ name: suggested, bytes: await buildForSave(doc) });
+    if (!where) return 'cancelled';
+    s.markSaved(doc.id);
+    if (isTauri()) s.setDocFile(doc.id, where, baseName(where) || suggested);
+    s.toast('success', `Saved ${doc.pages.length} pages to ${shownPlace(where)}`);
+    return 'saved';
+  } catch (e) {
+    return { error: errorText(e) };
+  } finally {
+    s.setBusy(null);
+  }
+}
+
+const sayIfFailed = (result: SaveResult) => {
+  if (typeof result === 'object') useStore.getState().toast('error', result.error);
+};
+
+/** Save the active document as a new file. */
 export async function saveCopy(): Promise<void> {
   const doc = getActiveDoc();
-  if (!doc || doc.pages.length === 0) return;
-  const suggested = docFileName(doc, doc.path ? ' (copy)' : '');
-  const where = await run(
-    'Building PDF…',
-    async () => fileAccess.saveFile({ name: suggested, bytes: await buildForSave(doc) }),
-    (w) => `Saved ${doc.pages.length} pages to ${w}`,
-  );
-  if (!where) return;
-  const s = useStore.getState();
-  s.markSaved(doc.id);
-  if (isTauri()) s.setDocFile(doc.id, where, baseName(where) || suggested);
+  if (doc) sayIfFailed(await writeCopy(doc));
 }
 
 /**
@@ -242,12 +259,41 @@ export async function shareDoc(doc: Doc | undefined = getActiveDoc()): Promise<v
   }
 }
 
+/** Save over a document's file, or as a new one if it has none. A failure is the caller's to say. */
+async function writeDoc(doc: Doc): Promise<SaveResult> {
+  if (doc.pages.length === 0) return 'cancelled';
+  if (!doc.path || !fileAccess.overwrite) return writeCopy(doc);
+  const s = useStore.getState();
+  s.setBusy('Saving…');
+  try {
+    await fileAccess.overwrite(doc.path, await buildForSave(doc));
+    s.markSaved(doc.id);
+    s.toast('success', `Saved ${doc.name}`);
+    return 'saved';
+  } catch (e) {
+    const text = errorText(e);
+    // Files from WhatsApp, Gmail or Files usually come read-only: the changes go to a copy.
+    if (/no access|permission|denied|read-only|EACCES/i.test(text)) {
+      s.setBusy(null);
+      s.toast(
+        'info',
+        IS_PHONE
+          ? `The app that sent "${doc.name}" lets DreamPDF read it, not change it. Choose where to save a copy with your changes.`
+          : `"${doc.name}" can't be changed where it is. Choose where to save a copy with your changes.`,
+      );
+      return writeCopy(doc);
+    }
+    return { error: text };
+  } finally {
+    s.setBusy(null);
+  }
+}
+
 /** Save over the document's file (asks once per document), or "save as" if it has none. */
 export async function save(): Promise<void> {
   const doc = getActiveDoc();
   if (!doc || doc.pages.length === 0) return;
-  if (!doc.path || !fileAccess.overwrite) return saveCopy();
-  if (!doc.overwriteOk && prefs.get('askReplace')) {
+  if (doc.path && fileAccess.overwrite && !doc.overwriteOk && prefs.get('askReplace')) {
     const ok = await confirmAction(
       // Android's links mean nothing to people: name the file instead.
       `Save changes over the original file?\n\n${doc.path.startsWith('content://') ? doc.name : doc.path}\n\nThe original will be replaced. Use "Save a copy" to keep it.`,
@@ -256,24 +302,65 @@ export async function save(): Promise<void> {
     if (!ok) return;
     useStore.getState().confirmOverwrite(doc.id);
   }
-  const s = useStore.getState();
-  s.setBusy('Saving…');
+  sayIfFailed(await writeDoc(doc));
+}
+
+// ---- leaving files with unsaved changes -------------------------------------------------
+
+/** One question at a time: closing or quitting again meanwhile is ignored. */
+let asking = false;
+
+/**
+ * Ask once about every one of these files with unsaved changes, and save if that's the answer.
+ * Answers which files may close now, and whether without their changes; null: stay.
+ */
+async function settle(ids: string[], leaving: Leaving): Promise<{ ids: string[]; discarded: boolean } | null> {
+  if (asking) return null;
+  asking = true;
   try {
-    await fileAccess.overwrite!(doc.path!, await buildForSave(doc));
-    s.markSaved(doc.id);
-    s.toast('success', `Saved ${doc.name}`);
-  } catch (e) {
-    const text = errorText(e);
-    // Files from WhatsApp, Gmail or Files usually come read-only: the changes go to a copy.
-    if (/no access|permission|denied|read-only|EACCES/i.test(text)) {
-      s.setBusy(null);
-      s.toast('info', `The app that sent "${doc.name}" lets DreamPDF read it, not change it. Choose where to save a copy with your changes.`);
-      return saveCopy();
+    const doc = (id: string) => useStore.getState().docs.find((d) => d.id === id);
+    const unsaved = unsavedOf(useStore.getState().docs.filter((d) => ids.includes(d.id)));
+    const question = unsavedQuestion(unsaved, leaving);
+    if (!question) return { ids, discarded: false };
+    const answer = await ask(question);
+    if (!answer) return null;
+    if (answer === 'discard') return { ids, discarded: true };
+    const open = new Set<string>();
+    for (const [i, { id }] of unsaved.entries()) {
+      const d = doc(id);
+      if (!d) continue;
+      // Shown behind the Save window, so it's clear which one needs a place.
+      if (unsaved.length > 1 && !d.path) useStore.getState().activate(id);
+      const result = await writeDoc(d);
+      if (result === 'saved') continue;
+      open.add(id);
+      useStore.getState().toast(typeof result === 'object' ? 'error' : 'info', staysOpen(d, result));
+      if (result === 'cancelled' && canSave(d)) {
+        // Cancelling the Save window means stop, not "on to the next one".
+        unsaved.slice(i + 1).forEach((u) => open.add(u.id));
+        break;
+      }
     }
-    s.toast('error', text);
+    return { ids: ids.filter((id) => !open.has(id)), discarded: false };
   } finally {
-    s.setBusy(null);
+    asking = false;
   }
+}
+
+/** Close files, asking once about unsaved changes. One that couldn't be saved stays open. */
+export async function closeFiles(ids: string[]): Promise<void> {
+  if (useStore.getState().busy) return;
+  const go = await settle(ids, 'close');
+  for (const id of go?.ids ?? []) {
+    const s = useStore.getState();
+    s.closeDoc(id, { discarded: go!.discarded && s.docs.some((d) => d.id === id && d.dirty) });
+  }
+}
+
+/** Before quitting or updating, which lose what isn't saved: true if nothing stands in the way. */
+export async function readyToLeave(leaving: 'quit' | 'update'): Promise<boolean> {
+  const ids = useStore.getState().docs.map((d) => d.id);
+  return (await settle(ids, leaving))?.ids.length === ids.length;
 }
 
 /** Open files DreamPDF just wrote, as new tabs (the bytes are already in memory). */
@@ -339,10 +426,9 @@ export async function printActive(): Promise<void> {
   }
 }
 
-/** Really close DreamPDF (the window's X only hides it), after warning about unsaved changes. */
+/** Really close DreamPDF (the window's X only hides it), after asking about unsaved changes. */
 export async function quitApp(): Promise<void> {
-  const dirty = useStore.getState().docs.some((d) => d.dirty);
-  if (dirty && !(await confirmAction('Some documents have unsaved changes. Quit DreamPDF anyway?', 'Quit', { danger: true }))) return;
+  if (!(await readyToLeave('quit'))) return;
   await rememberNow();
   await invoke('quit_app');
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type PointerEvent } from 'react';
 import { wheelZoomFactor } from '../lib/wheelZoom';
-import { keyHint } from '../lib/shortcuts';
+import { nextInGrid } from '../lib/gridNav';
+import { removePages } from '../lib/pageActions';
+import { copyPages, pastePages } from '../lib/pageClipboard';
+import { comboOf, isFree, isTyping, keyHint, pressesControl } from '../lib/shortcuts';
 import { createPortal } from 'react-dom';
 import type { PageRef } from '@dreampdf/engine';
 import { exportSelected, insertFiles, pickAndInsert } from '../actions';
@@ -8,8 +11,9 @@ import { readBrowserFiles } from '../lib/fileAccess';
 import { gridPlaces } from '../lib/viewTransition';
 import { getActiveDoc, useActiveDoc, useStore } from '../store';
 import { addBlankPage } from '../pageTools';
-import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, SparklesIcon, TrashIcon } from './icons';
-import { SPEED } from './parts/motion';
+import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, ScissorsIcon, SparklesIcon, TrashIcon } from './icons';
+import { gridMotion } from './gridMotion';
+import { EASE_OUT, SPEED, reducedMotion } from './parts/motion';
 import { PageCard, Thumb } from './PageCard';
 import { beginPageDrag, consumeDragClick, insertionIndexAt } from './pageDrag';
 import { MenuList, cx, useDismiss } from './ui';
@@ -18,7 +22,6 @@ import { haptic } from '../lib/haptics';
 
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
 const NO_PAGES: PageRef[] = [];
-const EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 interface Band {
   x0: number;
@@ -29,38 +32,160 @@ interface Band {
   base: Set<string>;
 }
 
+/** Where a card looks to be right now, if it is still on its way. */
+const moving = new WeakMap<HTMLElement, Animation>();
+function offsetNow(card: HTMLElement): { x: number; y: number } {
+  const a = moving.get(card);
+  if (a?.playState !== 'running') return { x: 0, y: 0 };
+  const m = new DOMMatrix(getComputedStyle(card).transform);
+  a.cancel();
+  return { x: m.m41, y: m.m42 };
+}
+
+/** A page that was just removed fades where it was, while the others close the gap. */
+function fadeAway(grid: HTMLElement, card: HTMLElement, at: { x: number; y: number }, size: number) {
+  card.removeAttribute('data-page-id');
+  card.inert = true;
+  card.setAttribute('aria-hidden', 'true');
+  Object.assign(card.style, { position: 'absolute', left: `${at.x}px`, top: `${at.y}px`, width: `${size + 12}px`, pointerEvents: 'none' });
+  grid.append(card);
+  card.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.92)' }], { duration: SPEED.fast, easing: EASE_OUT, fill: 'forwards' });
+  setTimeout(() => card.remove(), SPEED.fast);
+}
+
 /**
- * FLIP: when the page order changes, slide every card from where it was to where it is
- * now, and fade new cards in. Switching documents or thumbnail size doesn't animate.
+ * When the page order changes, cards slide from where they were to where they are now (dropped
+ * ones from the pointer), new ones fade in and removed ones fade out. Only cards near the screen
+ * move. Switching documents or thumbnail size, a held key and reduced motion change at once.
  */
-function useReflowAnimation(grid: React.RefObject<HTMLDivElement | null>, pages: PageRef[], docId: string | undefined, size: number) {
-  const prev = useRef<{ key: string; pos: Map<string, { x: number; y: number }> }>({ key: '', pos: new Map() });
+function useReflowAnimation(grid: React.RefObject<HTMLDivElement | null>, scroller: React.RefObject<HTMLDivElement | null>, pages: PageRef[], docId: string | undefined, size: number) {
+  const prev = useRef<{ key: string; cards: Map<string, { x: number; y: number; el: HTMLElement }> }>({ key: '', cards: new Map() });
   useLayoutEffect(() => {
     const el = grid.current;
-    if (!el) return;
+    const view = scroller.current;
+    if (!el || !view) return;
     const key = `${docId}:${size}`;
-    const animate = prev.current.key === key && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const next = new Map<string, { x: number; y: number }>();
-    el.querySelectorAll<HTMLElement>('[data-page-id]').forEach((card) => {
-      const id = card.dataset.pageId!;
-      const pos = { x: card.offsetLeft, y: card.offsetTop };
-      next.set(id, pos);
-      if (!animate) return;
-      const old = prev.current.pos.get(id);
-      if (old && (old.x !== pos.x || old.y !== pos.y)) {
-        card.animate([{ transform: `translate(${old.x - pos.x}px, ${old.y - pos.y}px)` }, { transform: 'none' }], {
-          duration: SPEED.slow,
-          easing: EASE,
-        });
+    const dropped = gridMotion.dropped;
+    gridMotion.dropped = null;
+    const animate = prev.current.key === key && !gridMotion.instant && !reducedMotion();
+    const [top, bottom] = [view.scrollTop - 400, view.scrollTop + view.clientHeight + 400];
+    const inView = (p: { y: number }) => p.y > top && p.y < bottom;
+    const was = prev.current.cards;
+    const next = new Map<string, { x: number; y: number; el: HTMLElement }>();
+    // Read everything first, then move: 500 cards are laid out once, not 500 times.
+    el.querySelectorAll<HTMLElement>('[data-page-id]').forEach((card) => next.set(card.dataset.pageId!, { x: card.offsetLeft, y: card.offsetTop, el: card }));
+    prev.current = { key, cards: next };
+    if (!animate) return;
+    const box = el.getBoundingClientRect();
+    for (const [id, now] of next) {
+      const old = was.get(id);
+      if (!inView(now) && !(old && inView(old))) continue;
+      const card = now.el;
+      const land = dropped?.ids.has(id) && dropped;
+      if (land) {
+        // From under the pointer, where its picture was let go.
+        const from = { x: land.x - box.left - now.x - size / 2, y: land.y - box.top - now.y - size / 2 };
+        moving.set(card, card.animate([{ transform: `translate(${from.x}px, ${from.y}px) scale(0.96)`, zIndex: 20 }, { transform: 'none', zIndex: 20 }], { duration: SPEED.slow, easing: EASE_OUT }));
       } else if (!old) {
-        card.animate([{ opacity: 0, transform: 'scale(0.9)' }, { opacity: 1, transform: 'none' }], {
-          duration: SPEED.mid,
-          easing: EASE,
-        });
+        card.animate([{ opacity: 0, transform: 'scale(0.96)' }, { opacity: 1, transform: 'none' }], { duration: SPEED.mid, easing: EASE_OUT });
+      } else if (old.x !== now.x || old.y !== now.y) {
+        const d = offsetNow(card);
+        moving.set(card, card.animate([{ transform: `translate(${old.x - now.x + d.x}px, ${old.y - now.y + d.y}px)` }, { transform: 'none' }], { duration: SPEED.slow, easing: EASE_OUT }));
       }
-    });
-    prev.current = { key, pos: next };
-  }, [grid, pages, docId, size]);
+    }
+    for (const [id, old] of was) if (!next.has(id) && inView(old) && !old.el.isConnected) fadeAway(el, old.el, old, size);
+  }, [grid, scroller, pages, docId, size]);
+}
+
+/** Does this control use the arrow keys itself? */
+const ownsArrows = (t: EventTarget | null) =>
+  t instanceof Element && !t.closest('[data-page-grid]') && (t.matches('input, select, :focus-visible:not(body)') || !!t.closest('[role="menu"], [role="listbox"], [role="radiogroup"]'));
+
+/**
+ * The keyboard in the grid: arrows, Home, End and Page Up/Down move between pages as they are
+ * laid out, Shift selects on the way, Ctrl only moves and Space then adds the page or takes it
+ * out, Enter reads. The focused page (an outline) is the browser's focus, so moving draws nothing again.
+ */
+function useGridKeys(grid: React.RefObject<HTMLDivElement | null>, scroller: React.RefObject<HTMLDivElement | null>, docId: string | undefined, read: (id: string) => void) {
+  /** Where the keyboard was, for when that page is gone. */
+  const at = useRef(-1);
+  useEffect(() => {
+    at.current = -1;
+    if (IS_PHONE) return;
+    const focusedId = () => (document.activeElement?.closest('[data-page-grid]') ? (document.activeElement as HTMLElement).dataset?.pageId : undefined);
+    const focusPage = (i: number) => {
+      const card = grid.current?.querySelectorAll<HTMLElement>('[data-page-id]')[i];
+      if (!card) return;
+      at.current = i;
+      card.focus({ preventScroll: true });
+      // At once: a held arrow mustn't wait for a scroll to finish.
+      card.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      const doc = getActiveDoc();
+      if (!doc || doc.id !== docId || s.dialog || s.busy || s.drag || e.defaultPrevented || e.altKey || isTyping(e.target) || pressesControl(e)) return;
+      const c = comboOf(e);
+      const el = grid.current;
+      const view = scroller.current;
+      if (!c || !el || !view || ownsArrows(e.target)) return;
+      const pages = doc.pages;
+      const id = focusedId();
+      // Where the keyboard is: the focused page, else the last one clicked, else the previewed one.
+      const from = id ?? (s.selected.size ? (s.anchor ?? [...s.selected].at(-1)) : (s.previewOpen && s.previewId) || undefined);
+      const i = pages.findIndex((p) => p.id === from);
+      if (c === 'Enter' && i >= 0 && isFree(c, 'pages')) {
+        e.preventDefault();
+        return read(pages[i]!.id);
+      }
+      if ((c === 'Space' || c === 'Ctrl+Space') && isFree(c, 'pages')) {
+        e.preventDefault();
+        if (i >= 0 && !e.repeat) s.select(pages[i]!.id, 'toggle');
+        return;
+      }
+      if (!isFree(c, 'pages')) return;
+      const card = el.querySelector<HTMLElement>('[data-page-id]');
+      if (!card) return;
+      const columns = getComputedStyle(el).gridTemplateColumns.split(' ').length;
+      const start = i >= 0 ? i : at.current >= 0 ? Math.min(at.current, pages.length - 1) : -1;
+      const to = nextInGrid(start, e.key, { count: pages.length, columns, rows: Math.floor(view.clientHeight / (card.offsetHeight + 8)) });
+      if (to === null) return;
+      e.preventDefault();
+      const target = pages[to]!.id;
+      if (e.shiftKey) {
+        if (!s.anchor && start >= 0) s.select(pages[start]!.id, 'single');
+        useStore.getState().select(target, 'range');
+      } else if (!e.ctrlKey && !e.metaKey) s.select(target, 'single');
+      focusPage(to);
+    };
+    const onFocus = () => {
+      const id = focusedId();
+      const i = id ? (getActiveDoc()?.pages.findIndex((p) => p.id === id) ?? -1) : -1;
+      if (i >= 0) at.current = i;
+    };
+    const el = grid.current;
+    el?.addEventListener('focusin', onFocus);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      el?.removeEventListener('focusin', onFocus);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [grid, scroller, docId, read]);
+
+  // Deleting the focused page leaves the keyboard at the one that takes its place.
+  const pages = useActiveDoc()?.pages;
+  const before = useRef<{ docId?: string; pages?: PageRef[] }>({});
+  useLayoutEffect(() => {
+    const was = before.current;
+    before.current = { docId, pages };
+    if (IS_PHONE || was.docId !== docId || !was.pages || !pages || at.current < 0 || document.activeElement !== document.body) return;
+    const gone = was.pages[at.current];
+    if (!gone || pages.some((p) => p.id === gone.id) || !pages.length) return;
+    // The first page after it that is still there, else the last one.
+    const after = was.pages.slice(at.current).find((p) => pages.some((q) => q.id === p.id));
+    at.current = after ? pages.findIndex((p) => p.id === after.id) : pages.length - 1;
+    grid.current?.querySelectorAll<HTMLElement>('[data-page-id]')[at.current]?.focus({ preventScroll: true });
+  }, [grid, docId, pages]);
 }
 
 /**
@@ -105,6 +230,7 @@ export function PageGrid() {
   const sources = useStore((s) => s.sources);
   const colors = useStore((s) => s.colors);
   const selected = useStore((s) => s.selected);
+  const anchor = useStore((s) => s.anchor);
   const size = useStore((s) => s.thumbSize);
   const drag = useStore((s) => s.drag);
   const fileDropAt = useStore((s) => s.fileDropAt);
@@ -120,7 +246,7 @@ export function PageGrid() {
   const gridRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
 
-  useReflowAnimation(gridRef, pages, doc?.id, size);
+  useReflowAnimation(gridRef, scrollerRef, pages, doc?.id, size);
   useCtrlWheelThumbZoom(scrollerRef);
 
   // Come back to where this document's grid was left (before the view transition measures it).
@@ -174,6 +300,7 @@ export function PageGrid() {
     [store],
   );
   openInReaderRef.current = openInReader;
+  useGridKeys(gridRef, scrollerRef, docId, openInReader);
 
   const onContextMenu = useCallback(
     (e: MouseEvent, id: string) => {
@@ -183,22 +310,6 @@ export function PageGrid() {
       if (IS_PHONE) return;
       if (!store().selected.has(id)) store().select(id, 'single');
       setMenu({ x: e.clientX, y: e.clientY });
-    },
-    [store],
-  );
-
-  const onRotate = useCallback(
-    (id: string, delta: 90 | -90) => {
-      const sel = store().selected;
-      store().rotate(sel.has(id) ? sel : new Set([id]), delta);
-    },
-    [store],
-  );
-
-  const onDelete = useCallback(
-    (id: string) => {
-      const sel = store().selected;
-      store().remove(sel.has(id) ? sel : new Set([id]));
     },
     [store],
   );
@@ -270,8 +381,11 @@ export function PageGrid() {
     if (insertAt === pages.length && i === pages.length - 1) return 'after';
     return null;
   };
+  // Tab stops once in the grid: on the last page clicked or moved to.
+  const focusable = pages.some((p) => p.id === anchor) ? anchor : pages[0]?.id;
   const dragging = new Set(drag && drag.fromDocId === doc?.id ? drag.pageIds : []);
   const n = selected.size;
+  const held = useStore((s) => s.pageClipboard?.pages.length ?? 0);
 
   return (
     <div
@@ -309,12 +423,11 @@ export function PageGrid() {
             numbers={doc?.numbers}
             count={pages.length}
             glow={p.id === glowId}
+            focusable={p.id === focusable}
             onPointerDown={onCardPointerDown}
             onClick={onCardClick}
             onDoubleClick={openInReader}
             onContextMenu={onContextMenu}
-            onRotate={onRotate}
-            onDelete={onDelete}
           />
         ))}
         {pages.length === 0 && (
@@ -365,6 +478,16 @@ export function PageGrid() {
                 'sep',
                 { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, shortcut: keyHint('rotateLeft'), onSelect: () => store().rotate(store().selected, -90) },
                 { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, shortcut: keyHint('rotateRight'), onSelect: () => store().rotate(store().selected, 90) },
+                'sep',
+                { label: 'Cut', icon: <ScissorsIcon width={16} height={16} />, shortcut: 'Ctrl+X', onSelect: () => copyPages(store().selected, true) },
+                { label: 'Copy', icon: <CopyIcon width={16} height={16} />, shortcut: 'Ctrl+C', onSelect: () => copyPages(store().selected) },
+                {
+                  label: held > 1 ? `Paste ${held} pages after` : 'Paste page after',
+                  icon: <FilesIcon width={16} height={16} />,
+                  disabled: !held,
+                  why: 'Copy or cut pages first',
+                  onSelect: pastePages,
+                },
                 { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
                 'sep',
                 { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={16} height={16} />, shortcut: keyHint('exportSelected'), onSelect: exportSelected },
@@ -377,7 +500,7 @@ export function PageGrid() {
                 { label: 'Enhance for print…', icon: <SparklesIcon width={16} height={16} />, onSelect: () => store().setDialog('enhance') },
                 { label: n > 1 ? `Save ${n} pages as images…` : 'Save as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => store().setDialog('toImages') },
                 'sep',
-                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={16} height={16} />, shortcut: keyHint('delete'), danger: true, onSelect: () => store().remove(store().selected) },
+                { label: n > 1 ? `Delete ${n} pages` : 'Delete', icon: <TrashIcon width={16} height={16} />, shortcut: keyHint('delete'), danger: true, onSelect: () => removePages(store().selected) },
               ]}
             />
           </div>,

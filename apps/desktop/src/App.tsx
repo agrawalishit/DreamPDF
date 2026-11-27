@@ -5,15 +5,15 @@ import { trackRecentFiles } from './lib/recent';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { exportSelected, insertFiles, mergeFiles, openFiles, pickAndOpen, printActive, quitApp, save, saveCopy } from './actions';
+import { insertFiles, mergeFiles, openFiles, quitApp } from './actions';
 import { pasteClipboard } from './lib/paste';
 import { playViewEnter } from './lib/viewTransition';
-import { comboOf, matches, pressesControl } from './lib/shortcuts';
+import { isTyping } from './lib/shortcuts';
+import { useShortcuts } from './lib/useShortcuts';
 import { fileAccess, isTauri, readBrowserFiles, type OpenedFile } from './lib/fileAccess';
-import { actionTargets, getActiveDoc, useActiveDoc, useStore } from './store';
+import { getActiveDoc, useActiveDoc, useStore } from './store';
 import { DocToolbar } from './components/DocToolbar';
-import { FindBar, findStep, openFind } from './components/FindBar';
+import { FindBar } from './components/FindBar';
 import { CompressDialog } from './components/CompressDialog';
 import { ImagesToPdfDialog, PdfToImagesDialog } from './components/ConvertDialogs';
 import { CropDialog } from './components/CropDialog';
@@ -42,9 +42,6 @@ import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { PhoneApp } from './components/phone/PhoneApp';
 import { IS_PHONE, useBackLayer } from './lib/phone';
 
-const isTyping = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
-
 /** Where dropped files go: next to the page under the pointer, else null (open as new tabs). */
 function dropIndexAt(x: number, y: number): number | null {
   const doc = getActiveDoc();
@@ -68,65 +65,6 @@ function usePaste() {
   }, []);
 }
 
-/** App-wide shortcuts. The reader handles its own navigation/zoom keys. */
-function useShortcuts() {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const s = useStore.getState();
-      const c = comboOf(e);
-      if (!c || pressesControl(e)) return;
-      const is = (id: Parameters<typeof matches>[1]) => matches(c, id);
-      if (is('fullscreen')) {
-        e.preventDefault();
-        toggleFullscreen();
-        return;
-      }
-      // Finding works from anywhere, including the find bar itself.
-      if (!IS_PHONE && !s.dialog && !s.busy && !s.drag && (is('find') || is('findNext') || is('findPrev'))) {
-        e.preventDefault();
-        if (is('find')) openFind();
-        else findStep(is('findNext') ? 1 : -1);
-        return;
-      }
-      // Saving still works while typing in a text box.
-      const inTextBox = e.target instanceof Element && !!e.target.closest('[data-mark-ui]');
-      if ((isTyping(e.target) && !(inTextBox && (is('save') || is('saveCopy') || is('print')))) || s.dialog || s.busy || s.drag) return;
-      const doc = getActiveDoc();
-      const reading = doc?.view === 'read';
-      // Selection, else the page in the preview panel.
-      const targets = actionTargets(s);
-      const run = (fn: () => void) => {
-        e.preventDefault();
-        fn();
-      };
-
-      if (is('undo')) run(s.undo);
-      else if (is('redo')) run(s.redo);
-      else if (is('open')) run(() => pickAndOpen());
-      else if (is('saveCopy')) run(() => saveCopy());
-      else if (is('save')) run(() => save());
-      else if (is('print')) run(() => printActive());
-      else if (is('exportSelected')) run(() => exportSelected());
-      else if (is('shortcuts')) run(() => s.setDialog('shortcuts'));
-      else if (reading) return; // the reader handles the rest (incl. going back to pages)
-      else if (is('toggleView') && doc && doc.pages.length) {
-        // Open the reader at the (first) selected page, else where you last were.
-        const i = doc.pages.findIndex((p) => s.selected.has(p.id));
-        run(() => s.setView('read', i >= 0 ? i : undefined));
-      } else if (is('selectAll')) run(s.selectAll);
-      else if (is('duplicate') && targets.size) run(() => s.duplicate(targets));
-      else if (is('rotateRight') && targets.size) run(() => s.rotate(targets, 90));
-      else if (is('rotateLeft') && targets.size) run(() => s.rotate(targets, -90));
-      else if (is('delete') && targets.size) run(() => s.remove(targets));
-      else if (is('clearSelection')) s.clearSelection();
-      else if (is('thumbsBigger')) run(() => s.stepThumbSize(1));
-      else if (is('thumbsSmaller')) run(() => s.stepThumbSize(-1));
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-}
-
 /** The user's own preview-panel choice (the auto-collapse doesn't overwrite it). */
 const previewWanted = () => {
   try {
@@ -144,18 +82,6 @@ const railWanted = () => {
     return true;
   }
 };
-
-/** F11: the whole screen for DreamPDF (no title bar), F11 again to leave. */
-async function toggleFullscreen() {
-  if (isTauri()) {
-    const w = getCurrentWindow();
-    await w.setFullscreen(!(await w.isFullscreen()));
-  } else if (document.fullscreenElement) {
-    await document.exitFullscreen();
-  } else {
-    await document.documentElement.requestFullscreen();
-  }
-}
 
 const anyDirty = () => useStore.getState().docs.some((d) => d.dirty);
 

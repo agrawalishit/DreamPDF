@@ -3,10 +3,10 @@ import { createPortal } from 'react-dom';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragStartEvent, type Modifier } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { loadBookmarks, openBookmark, pickAndOpen, toggleBookmark } from '../actions';
-import { confirmAction } from '../lib/confirm';
+import { closeFiles, loadBookmarks, openBookmark, pickAndOpen, toggleBookmark } from '../actions';
 import { fileAccess, type Bookmark } from '../lib/fileAccess';
 import { dirName, formatBytes } from '../lib/format';
+import { keyHint } from '../lib/shortcuts';
 import { SIDEBAR_MAX, SIDEBAR_MIN, useStore, type Doc } from '../store';
 import { canSplitWith, splitSideAt } from './SplitView';
 import { BookmarkIcon, ColumnsIcon, FileIcon, FilesIcon, FolderIcon, LockIcon, MergeIcon, MoreIcon, PlusIcon, XIcon } from './icons';
@@ -23,12 +23,7 @@ const GAP = 8;
 /** File tabs only move up and down. */
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
-async function closeDoc(doc: Doc) {
-  if (doc.dirty && !(await confirmAction(`"${doc.name}" has changes that haven't been saved. Close it anyway?`, 'Close', { danger: true }))) {
-    return;
-  }
-  useStore.getState().closeDoc(doc.id);
-}
+const closeDoc = (doc: Doc) => closeFiles([doc.id]);
 
 function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
   const activate = useStore((s) => s.activate);
@@ -84,14 +79,12 @@ function DocTab({ doc, active }: { doc: Doc; active: boolean }) {
           'sep' as const,
         ]
       : []),
-    { label: 'Close', icon: <XIcon width={16} height={16} />, shortcut: 'Middle-click', onSelect: () => closeDoc(doc) },
+    { label: 'Close', icon: <XIcon width={16} height={16} />, shortcut: keyHint('closeFile') ?? 'Middle-click', onSelect: () => closeDoc(doc) },
     {
       label: 'Close other files',
       icon: <XIcon width={16} height={16} />,
       disabled: useStore.getState().docs.length < 2,
-      onSelect: async () => {
-        for (const d of useStore.getState().docs) if (d.id !== doc.id) await closeDoc(d);
-      },
+      onSelect: () => closeFiles(useStore.getState().docs.flatMap((d) => (d.id === doc.id ? [] : [d.id]))),
     },
   ];
 

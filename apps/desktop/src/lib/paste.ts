@@ -4,6 +4,7 @@ import { boxPoints } from '../components/MarkEditor';
 import { readerApi } from '../components/ReadView';
 import { getActiveDoc, useStore, type Doc } from '../store';
 import { totalRotation, viewport, type Viewport } from './geometry';
+import { markerOf, pastePages, whatToPaste } from './pageClipboard';
 import { reencodeAsPng } from './sources';
 import { textFontsReady } from './textFonts';
 import { getPageInfo } from './thumbnails';
@@ -92,23 +93,18 @@ async function pasteImagePage(doc: Doc | undefined, file: File) {
   await insertFiles([picked], last >= 0 ? last + 1 : doc.pages.length);
 }
 
-/**
- * Act on what's on the clipboard; true if it was used. Text wins in the reader, because
- * copying from Word or Excel puts both text and a picture of it on the clipboard.
- */
+/** Act on what's on the clipboard (see whatToPaste); true if it was used. */
 export function pasteClipboard(data: DataTransfer): boolean {
   const doc = getActiveDoc();
   const file = [...data.files].find((f) => f.type.startsWith('image/'));
   const text = data.getData('text/plain').replace(/\s+$/, '');
+  const s = useStore.getState();
+  const what = whatToPaste({ marker: markerOf(data), held: s.pageClipboard?.id, text: !!text.trim(), image: !!file, reading: doc?.view === 'read' });
   const report = (work: Promise<unknown>) => void work.catch((e) => useStore.getState().toast('error', errorText(e)));
 
-  if (doc?.view === 'read') {
-    if (text.trim()) report(pasteText(doc, text));
-    else if (file) report(pasteImage(doc, file));
-    else return false;
-    return true;
-  }
-  if (!file) return false;
-  report(pasteImagePage(doc, file));
-  return true;
+  if (what === 'pages') pastePages();
+  else if (what === 'gone') s.toast('info', 'Those pages were copied before DreamPDF was last closed. Copy them again.');
+  else if (what === 'text') report(pasteText(doc!, text));
+  else if (what === 'image') report(doc?.view === 'read' ? pasteImage(doc, file!) : pasteImagePage(doc, file!));
+  return what !== null;
 }
