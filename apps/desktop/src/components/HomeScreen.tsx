@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import { clearRecent, findRecent, openDocFor, openRecent, openRecentBeside, pickAndOpen, pickThen, removeRecent, togglePin } from '../actions';
-import { useQuestions } from '../lib/confirm';
+import { confirmAction, useQuestions } from '../lib/confirm';
 import { fileAccess } from '../lib/fileAccess';
 import { formatBytes } from '../lib/format';
 import { DAY_TITLES, folderOf, homeLists, matches, progressOf, progressText, whenOpened } from '../lib/homeList';
 import { checkMissing, linkOf, loadPictures, useRecent, type RecentFile } from '../lib/recent';
+import { startRecovery, useRecovery } from '../lib/recovery';
+import { whenKept, type RecoveryCopy } from '../lib/recoveryList';
 import { comboOf, keyLabel, matches as isShortcut } from '../lib/shortcuts';
 import { TOOLS, type Tool, type ToolGroup, type ToolId } from '../lib/tools';
 import { dropOpening, noteOpening } from '../lib/viewTransition';
@@ -52,6 +54,7 @@ export function HomeScreen({ dragging }: { dragging: boolean }) {
   const missing = useRecent((s) => s.missing);
   const copyOnly = useRecent((s) => s.copyOnly);
   const docs = useStore((s) => s.docs);
+  const copies = useRecovery((s) => s.copies);
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<{ file: RecentFile; at: { x: number; y: number }; keyboard: boolean } | null>(null);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -73,7 +76,7 @@ export function HomeScreen({ dragging }: { dragging: boolean }) {
   useRovingFocus(listRef, [files, query]);
 
   if (!ready) return <div className="h-full" />;
-  const firstRun = files.length === 0 && docs.length === 0;
+  const firstRun = files.length === 0 && docs.length === 0 && copies.length === 0;
 
   const openMenu = (file: RecentFile, e: MouseEvent) => {
     e.preventDefault();
@@ -105,6 +108,7 @@ export function HomeScreen({ dragging }: { dragging: boolean }) {
               <Found files={found} query={query} clear={() => setQuery('')} {...rowProps} />
             ) : (
               <>
+                {copies.length > 0 && <Recovered copies={copies} />}
                 {docs.length > 0 && <OpenNow docs={docs} />}
                 {lists.continueReading.length > 0 && (
                   <Section title="Continue reading">
@@ -520,6 +524,52 @@ function Found({ files, query, clear, ...props }: RowProps & { files: RecentFile
   );
 }
 
+/** Changes DreamPDF kept a copy of, from a run that ended before they were saved (lib/recovery.ts). */
+function Recovered({ copies }: { copies: RecoveryCopy[] }) {
+  const now = Date.now();
+  return (
+    <section className="mt-6 rounded-xl bg-panel p-3 shadow-card ring-1 ring-line" aria-labelledby="recovered-title">
+      <h2 id="recovered-title" className="flex items-center gap-2 px-1 text-[13px] font-semibold text-ink">
+        <span aria-hidden className="size-2 shrink-0 rounded-full bg-status" />
+        DreamPDF closed before {copies.length === 1 ? 'this was' : 'these were'} saved
+      </h2>
+      <p className="mt-0.5 px-1 pl-5 text-xs text-ink-muted">Restore opens the changes again, to save or let go. The original file hasn’t been changed.</p>
+      <ul className="mt-2">
+        {copies.map((c) => (
+          <li key={c.id} data-home-row className="flex items-center gap-3 rounded-lg py-1.5 pr-1 pl-2 transition-colors duration-fast hover:bg-hover">
+            <FileIcon className="size-icon-lg shrink-0 text-ink-faint" />
+            <span className="flex min-w-0 flex-1 flex-col leading-tight">
+              <MiddleTruncate text={c.name} title="" className="text-[13px] text-ink" />
+              <span className="mt-0.5 truncate text-xs text-ink-faint">
+                Changes from {whenKept(c.at, now)}
+                {c.path ? ` · ${folderOf(c.path)}` : ''}
+              </span>
+            </span>
+            <Button data-home-item={`recovery:${c.id}`} variant="outline" className="h-8 px-3" tip={`Open "${c.name}" with its unsaved changes`} onClick={() => void useRecovery.getState().restore(c.id)}>
+              Restore
+            </Button>
+            <Button
+              data-row-button
+              tabIndex={-1}
+              variant="ghost"
+              className="h-8 px-3 text-ink-muted"
+              tip="Let these changes go"
+              onClick={async () => {
+                const ok = await confirmAction(`Discard the unsaved changes to "${c.name}"?\n\nThey can't be brought back. The original file stays as it is.`, 'Discard', { danger: true });
+                if (ok) {
+                  void useRecovery.getState().discard(c.id);
+                }
+              }}
+            >
+              Discard
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function OpenNow({ docs }: { docs: Doc[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? docs : docs.slice(0, OPEN_NOW_MAX);
@@ -702,3 +752,6 @@ function HomeDrop() {
     </div>
   );
 }
+
+// Recovery copies are kept from the start (PC; HomeScreen is only drawn there).
+startRecovery();
