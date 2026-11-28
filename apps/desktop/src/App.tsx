@@ -256,8 +256,6 @@ function ViewPane({ view, children }: { view: 'pages' | 'read'; children: React.
 export function App() {
   const doc = useActiveDoc();
   const split = useStore((s) => !!s.split);
-  const previewOpen = useStore((s) => s.previewOpen);
-  const railOpen = useStore((s) => s.railOpen);
   const dialog = useStore((s) => s.dialog);
   const nativeFileDrag = useStore((s) => s.fileDragging);
   const [htmlDragging, setHtmlDragging] = useState(false);
@@ -377,8 +375,8 @@ export function App() {
           </div>
           {doc && <StatusBar />}
         </main>
-        <PreviewSlot show={!!doc && doc.view === 'pages' && previewOpen} view={doc?.view} />
-        <RailSlot show={!!doc && doc.view === 'read' && doc.pages.length > 0 && railOpen} view={doc?.view} />
+        <PreviewSlot show={!!doc && doc.view === 'pages'} view={doc?.view} />
+        <RailSlot show={!!doc && doc.view === 'read' && doc.pages.length > 0} view={doc?.view} />
       </div>
 
       {dialogs}

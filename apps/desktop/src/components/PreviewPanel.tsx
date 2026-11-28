@@ -237,7 +237,9 @@ export function PreviewPanel({ width }: { width: number }) {
 }
 
 /** The preview panel's place on the right (pages view). */
-export function PreviewSlot({ show, view }: { show: boolean; view: View | undefined }) {
+/** `show`: the view wants the panel; whether it is open is read here, so a toggle stays local. */
+export function PreviewSlot({ show: wanted, view }: { show: boolean; view: View | undefined }) {
+  const show = useStore((s) => s.previewOpen) && wanted;
   const width = useStore((s) => s.previewWidth);
   const { setPreviewWidth, setPreviewOpen } = useStore.getState();
   return (

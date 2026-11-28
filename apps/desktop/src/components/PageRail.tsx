@@ -313,7 +313,9 @@ export function PageRail({ width }: { width: number }) {
 }
 
 /** The rail's place on the right of the reader. */
-export function RailSlot({ show, view }: { show: boolean; view: View | undefined }) {
+/** `show`: the view wants the panel; whether it is open is read here, so a toggle stays local. */
+export function RailSlot({ show: wanted, view }: { show: boolean; view: View | undefined }) {
+  const show = useStore((s) => s.railOpen) && wanted;
   const width = useStore((s) => s.railWidth);
   const { setRailWidth, setRailOpen } = useStore.getState();
   return (
