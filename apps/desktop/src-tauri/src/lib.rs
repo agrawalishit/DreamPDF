@@ -2,6 +2,7 @@ mod bookmarks;
 mod recent;
 mod recent_list;
 mod recent_store;
+mod recovery;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -262,7 +263,7 @@ fn show_main(app: &AppHandle) {
   }
 }
 
-fn percent_decode(s: &str) -> String {
+pub(crate) fn percent_decode(s: &str) -> String {
   let bytes = s.as_bytes();
   let mut out = Vec::with_capacity(bytes.len());
   let mut i = 0;
@@ -291,7 +292,7 @@ fn header(request: &Request<'_>, name: &str) -> Result<String, String> {
 
 /// The file bytes sent with a write. The desktop sends them raw; Android's web view can't
 /// pass raw bytes to Rust, so the phone sends `{ "b64": "..." }` instead.
-fn body(request: &Request<'_>) -> Result<Vec<u8>, String> {
+pub(crate) fn body(request: &Request<'_>) -> Result<Vec<u8>, String> {
   match request.body() {
     InvokeBody::Raw(data) => Ok(data.clone()),
     InvokeBody::Json(v) => {
@@ -636,6 +637,7 @@ pub fn run() {
     .plugin(tauri_plugin_dialog::init())
     .manage(Mutex::new(files))
     .manage(recent::RecentsState::default())
+    .manage(recovery::RecoveryState::default())
     .invoke_handler(tauri::generate_handler![
       take_pending_files,
       take_merge_files,
@@ -661,6 +663,10 @@ pub fn run() {
       recent::recent_relink,
       recent::recent_reveal,
       recent::recent_show_copies,
+      recovery::recovery_put,
+      recovery::recovery_drop,
+      recovery::recovery_list,
+      recovery::recovery_open,
       set_keep_running,
       set_titlebar,
       is_default_pdf_app,

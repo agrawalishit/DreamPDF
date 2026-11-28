@@ -242,7 +242,7 @@ export const PREF_INFO: AnyInfo[] = [
     choices: [{ value: 'read', label: 'Read' }, { value: 'pages', label: 'Pages' }], words: 'view reader grid',
   },
   {
-    id: 'startWith', topic: 'General', label: 'When DreamPDF starts', control: 'picker', on: 'pc', planned: true,
+    id: 'startWith', topic: 'General', label: 'When DreamPDF starts', help: 'Last files opens the files you had open again, each where you left it. Opening DreamPDF with a file opens just that file.', control: 'picker', on: 'pc',
     choices: [{ value: 'home', label: 'Home' }, { value: 'last', label: 'Last files' }], words: 'reopen restore session',
   },
   {
@@ -266,7 +266,7 @@ export const PREF_INFO: AnyInfo[] = [
   },
   { id: 'resume', topic: 'Reading', label: 'Continue where I stopped', help: 'A file opens at the page and zoom you left it on.', control: 'switch', on: 'pc', words: 'remember place last page' },
   {
-    id: 'pageTone', topic: 'Reading', label: 'Page colour', control: 'picker', on: 'phone', words: 'night sepia dark cream',
+    id: 'pageTone', topic: 'Reading', label: 'Page colour', help: 'Only how pages look here; the file stays as it is. Also in the reader’s Page view menu.', control: 'picker', on: 'both', words: 'night sepia dark cream invert',
     choices: [{ value: 'normal', label: 'White' }, { value: 'sepia', label: 'Sepia' }, { value: 'dark', label: 'Dark' }],
   },
   { id: 'trimMargins', topic: 'Reading', label: 'Trim white margins', help: 'Pages fill the screen with their text, so it reads bigger. Turn off to always see the whole page width.', control: 'switch', on: 'phone' },

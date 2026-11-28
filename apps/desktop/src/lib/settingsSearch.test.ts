@@ -23,9 +23,10 @@ describe('settings search', () => {
   it('leaves out settings that do nothing yet, and phone-only ones', () => {
     const all = rows.map((r) => r.id);
     expect(all).not.toContain('afterDrawing');
-    expect(all).not.toContain('startWith');
+    expect(all).not.toContain('keepAwake');
     expect(all).not.toContain('haptics');
-    expect(all).not.toContain('pageTone');
+    expect(all).toContain('pageTone');
+    expect(all).toContain('startWith');
     expect(all).toContain('selectionBar');
   });
 
