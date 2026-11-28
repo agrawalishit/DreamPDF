@@ -11,7 +11,7 @@ import { readBrowserFiles } from '../lib/fileAccess';
 import { gridPlaces } from '../lib/viewTransition';
 import { getActiveDoc, useActiveDoc, useStore } from '../store';
 import { addBlankPage } from '../pageTools';
-import { BookIcon, CopyIcon, CropIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, ScissorsIcon, SparklesIcon, TrashIcon } from './icons';
+import { BookIcon, ClipboardIcon, CopyIcon, CropIcon, DuplicateIcon, FilePlusIcon, ExtractIcon, FilesIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon, ScissorsIcon, SparklesIcon, TrashIcon } from './icons';
 import { gridMotion } from './gridMotion';
 import { EASE_OUT, SPEED, reducedMotion } from './parts/motion';
 import { PageCard, Thumb } from './PageCard';
@@ -483,12 +483,12 @@ export function PageGrid() {
                 { label: 'Copy', icon: <CopyIcon width={16} height={16} />, shortcut: 'Ctrl+C', onSelect: () => copyPages(store().selected) },
                 {
                   label: held > 1 ? `Paste ${held} pages after` : 'Paste page after',
-                  icon: <FilesIcon width={16} height={16} />,
+                  icon: <ClipboardIcon width={16} height={16} />,
                   disabled: !held,
                   why: 'Copy or cut pages first',
                   onSelect: pastePages,
                 },
-                { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
+                { label: 'Duplicate', icon: <DuplicateIcon width={16} height={16} />, shortcut: keyHint('duplicate'), onSelect: () => store().duplicate(store().selected) },
                 'sep',
                 { label: n > 1 ? `Extract ${n} pages to new PDF` : 'Extract to new PDF', icon: <ExtractIcon width={16} height={16} />, shortcut: keyHint('exportSelected'), onSelect: exportSelected },
                 { label: 'Insert files before…', icon: <PlusIcon width={16} height={16} />, onSelect: () => insertAround('before') },

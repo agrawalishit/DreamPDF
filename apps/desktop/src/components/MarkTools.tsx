@@ -49,7 +49,7 @@ const INK: Tool[] = ['pen', 'highlighter', 'line'];
 
 const pick = (t: Tool) => useStore.getState().setTool(t);
 
-/** The tool's button. Pen and Highlight carry a line in the colour they would draw with. */
+/** The tool's button. Tools that draw in a colour (pen, highlight, text, shapes, line) carry a line in it, like Word's font colour button. */
 function ToolButton({ t, named, on, icon, className, ink, name = t.name }: { t: MarkTool; named: boolean; on: boolean; icon?: ReactNode; className?: string; ink?: string; name?: string }) {
   return (
     <Button
@@ -107,6 +107,8 @@ const ShapePicture = ({ id }: { id: (typeof SHAPES)[number]['id'] }) => (
 function ShapeTool({ named }: { named: boolean }) {
   const tool = useStore((s) => s.tool);
   const shape = useStore((s) => s.shapeStyle.type);
+  const outline = useStore((s) => s.shapeStyle.color);
+  const pen = useStore((s) => s.penColor);
   const last = useRef<Tool>('shape');
   if (tool === 'shape' || tool === 'line') last.current = tool;
   const on = tool === last.current;
@@ -139,6 +141,7 @@ function ShapeTool({ named }: { named: boolean }) {
         on={on}
         name={on && t === T.line ? 'Line' : t.name}
         icon={on && t === T.shape ? <ShapePicture id={shape} /> : undefined}
+        ink={t === T.line ? pen : outline}
         className="rounded-r-none pr-1"
       />
       <Button
@@ -229,6 +232,8 @@ export function MarkTools({ named, hidden }: { named: boolean; hidden: number })
   const tool = useStore((s) => s.tool);
   const pen = useStore((s) => s.penColor);
   const highlight = useStore((s) => s.highlightColor);
+  const text = useStore((s) => s.textStyle.color);
+  const ink: Partial<Record<Tool, string>> = { pen, highlighter: highlight, text };
   const shown = BAR.slice(0, BAR.length - hidden);
   return (
     <div role="toolbar" aria-label="Marking tools" className="flex shrink-0 items-center gap-0.5">
@@ -238,7 +243,7 @@ export function MarkTools({ named, hidden }: { named: boolean; hidden: number })
         ) : id === 'shape' ? (
           <ShapeTool key={id} named={named} />
         ) : (
-          <ToolButton key={id} t={T[id]} named={named} on={tool === id} ink={id === 'pen' ? pen : id === 'highlighter' ? highlight : undefined} />
+          <ToolButton key={id} t={T[id]} named={named} on={tool === id} ink={ink[id]} />
         ),
       )}
       {hidden > 0 && <MoreTools tools={BAR.slice(-hidden)} />}

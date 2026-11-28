@@ -18,7 +18,7 @@ import { useDocTrim } from '../lib/trim';
 import { useReading } from '../lib/reading';
 import { trimSelection } from '../lib/trimSelection';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
-import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
+import { CopyIcon, CropIcon, DuplicateIcon, ExtractIcon, ImageDownIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
 import { Rulers, startGuideDrag } from './Rulers';
 import { SpacePan } from './SpacePan';
 import { IS_PHONE } from '../lib/phone';
@@ -857,9 +857,9 @@ function PageMenu({
           },
           { label: 'Rotate left', icon: <RotateLeftIcon width={16} height={16} />, onSelect: () => s.rotate(one, -90) },
           { label: 'Rotate right', icon: <RotateRightIcon width={16} height={16} />, onSelect: () => s.rotate(one, 90) },
-          { label: 'Duplicate', icon: <CopyIcon width={16} height={16} />, onSelect: () => s.duplicate(one) },
+          { label: 'Duplicate', icon: <DuplicateIcon width={16} height={16} />, onSelect: () => s.duplicate(one) },
           'sep',
-          { label: 'Copy image', icon: <ImageIcon width={16} height={16} />, onSelect: () => void copyPageImage(doc, index) },
+          { label: 'Copy image', icon: <CopyIcon width={16} height={16} />, onSelect: () => void copyPageImage(doc, index) },
           { label: 'Save page as image…', icon: <ImageDownIcon width={16} height={16} />, onSelect: () => void savePageImage(doc, index) },
           { label: 'Save page as PDF…', icon: <ExtractIcon width={16} height={16} />, onSelect: () => void savePagePdf(doc, index) },
         ]}

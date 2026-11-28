@@ -359,6 +359,12 @@ function ReaderBar({ shown, onTools }: { shown: boolean; onTools: () => void }) 
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const [options, setOptions] = useState<BarTool | null>(null);
+  // A line under the tools that draw in a colour, in that colour.
+  const pen = useStore((s) => s.penColor);
+  const highlight = useStore((s) => s.highlightColor);
+  const text = useStore((s) => s.textStyle.color);
+  const outline = useStore((s) => s.shapeStyle.color);
+  const ink: Partial<Record<BarTool, string>> = { pen, highlighter: highlight, text, shape: tool === 'line' ? pen : outline };
   useBackLayer(!!options, () => setOptions(null));
   useEffect(() => {
     if (!shown) setOptions(null);
@@ -410,7 +416,12 @@ function ReaderBar({ shown, onTools }: { shown: boolean; onTools: () => void }) 
                 : undefined
             }
           >
-            {t.icon}
+            <span className="relative grid place-items-center">
+              {t.icon}
+              {ink[t.tool] && (
+                <span aria-hidden className="absolute -bottom-1.5 h-[3px] w-5 rounded-full ring-1 ring-black/15 dark:ring-white/25" style={{ background: ink[t.tool] }} />
+              )}
+            </span>
           </BarButton>
         ))}
         </div>

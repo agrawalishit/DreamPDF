@@ -175,9 +175,10 @@ export const FilesIcon = (p: P) => (
 );
 export const MergeIcon = (p: P) => (
   <svg {...base(p)}>
-    <path d="M8 3v5a4 4 0 0 0 4 4 4 4 0 0 1 4 4v5" />
-    <path d="M16 3v5a4 4 0 0 1-4 4" />
-    <path d="m13 18 3 3 3-3" />
+    {/* Two pages that run together into one arrow (was branching lines, a programmer's sign). */}
+    <rect x="3" y="2" width="7" height="8" rx="1.5" />
+    <rect x="14" y="2" width="7" height="8" rx="1.5" />
+    <path d="M6.5 10v1a3 3 0 0 0 3 3h5a3 3 0 0 0 3-3v-1M12 14v7M9 18l3 3 3-3" />
   </svg>
 );
 export const HomeIcon = (p: P) => (
@@ -189,10 +190,8 @@ export const HomeIcon = (p: P) => (
 
 export const ToolsIcon = (p: P) => (
   <svg {...base(p)}>
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-    <path d="M17.5 14v7M14 17.5h7" />
+    {/* A wrench (was four squares, the same idea as the Pages view). */}
+    <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
   </svg>
 );
 export const HandIcon = (p: P) => (
@@ -203,7 +202,7 @@ export const HandIcon = (p: P) => (
 );
 export const PenIcon = (p: P) => (
   <svg {...base(p)}>
-    <path d="M12 20h9" />
+    {/* No baseline of its own: the bars draw one in the pen's colour. */}
     <path d="M16.38 3.62a2.12 2.12 0 1 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-3.54 1.03.97-3.54a2 2 0 0 1 .5-.86z" />
   </svg>
 );
@@ -342,16 +341,16 @@ export const ImageIcon = (p: P) => (
 );
 export const ExtractIcon = (p: P) => (
   <svg {...base(p)}>
-    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-    <path d="M12 18v-6M9 15l3 3 3-3" />
+    {/* A page with an arrow leaving it (a page with a down arrow read as "download"). */}
+    <path d="M11 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-3M16 8 11 3v5h5" />
+    <path d="M9 12h12M18 9l3 3-3 3" />
   </svg>
 );
 export const ZoomIcon = (p: P) => (
   <svg {...base(p)}>
-    <rect x="3" y="3" width="7" height="7" rx="1" />
-    <rect x="14" y="3" width="7" height="7" rx="1" />
-    <rect x="3" y="14" width="7" height="7" rx="1" />
-    <rect x="14" y="14" width="7" height="7" rx="1" />
+    {/* A magnifier with a plus (was four squares, which meant nothing about size). */}
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-4-4M11 8v6M8 11h6" />
   </svg>
 );
 export const ShareIcon = (p: P) => (
@@ -454,7 +453,23 @@ export const SparklesIcon = (p: P) => (
 );
 export const CompressIcon = (p: P) => (
   <svg {...base(p)}>
-    <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" />
+    {/* A page pressed flat by two arrows (inward corner arrows read as "leave full screen"). */}
+    <rect x="4" y="9" width="16" height="6" rx="1.5" />
+    <path d="M12 2v4.5M9.5 4 12 6.5 14.5 4M12 22v-4.5M9.5 20l2.5-2.5 2.5 2.5" />
+  </svg>
+);
+export const ClipboardIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="8" y="2" width="8" height="4" rx="1" />
+    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+  </svg>
+);
+/** Copy with a plus on the front page, so Duplicate differs from Copy in the same menu. */
+export const DuplicateIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="8" y="8" width="14" height="14" rx="2" />
+    <path d="M15 12v6M12 15h6" />
+    <path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2" />
   </svg>
 );
 export const PinIcon = (p: P) => (
