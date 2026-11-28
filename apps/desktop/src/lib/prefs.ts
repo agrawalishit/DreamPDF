@@ -242,7 +242,7 @@ export const PREF_INFO: AnyInfo[] = [
     choices: [{ value: 'read', label: 'Read' }, { value: 'pages', label: 'Pages' }], words: 'view reader grid',
   },
   {
-    id: 'startWith', topic: 'General', label: 'When DreamPDF starts', control: 'picker', on: 'pc', planned: true,
+    id: 'startWith', topic: 'General', label: 'When DreamPDF starts', help: 'Last files opens the files you had open again, each where you left it. Opening DreamPDF with a file opens just that file.', control: 'picker', on: 'pc',
     choices: [{ value: 'home', label: 'Home' }, { value: 'last', label: 'Last files' }], words: 'reopen restore session',
   },
   {

@@ -40,6 +40,7 @@ import { PreviewSlot } from './components/PreviewPanel';
 import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
 import { BusyOverlay, DefaultAppPrompt, DropOverlay, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { startSession } from './lib/session';
 import { HomeScreen } from './components/HomeScreen';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
 import { PhoneApp } from './components/phone/PhoneApp';
@@ -92,6 +93,7 @@ const anyDirty = () => useStore.getState().docs.some((d) => d.dirty);
 function useNativeIntegration(launched: () => void) {
   useEffect(() => {
     if (!isTauri()) {
+      void startSession(false);
       const onBeforeUnload = (e: BeforeUnloadEvent) => {
         if (anyDirty()) e.preventDefault();
       };
@@ -102,10 +104,13 @@ function useNativeIntegration(launched: () => void) {
     const unlisteners: Promise<() => void>[] = [];
     // Opened with files (Explorer, "Open with"): they go straight to the file, and Home isn't
     // drawn meanwhile. Asking which files is quick; reading them is what takes time.
+    let starting = true;
     const loadPending = async () => {
       const s = useStore.getState();
+      let given = false;
       try {
         const list = await fileAccess.launchFiles();
+        given = list.length > 0;
         if (list.length) {
           s.setBusy(list.length === 1 ? `Opening ${list[0]!.name}…` : `Opening ${list.length} files…`);
           await openFiles(await fileAccess.readOpened(list));
@@ -114,6 +119,11 @@ function useNativeIntegration(launched: () => void) {
         s.setBusy(null);
         s.toast('error', String(e));
       } finally {
+        // The first time: the files open when DreamPDF last quit, unless it was given some.
+        if (starting) {
+          starting = false;
+          await startSession(given);
+        }
         launched();
       }
     };
