@@ -5,7 +5,7 @@ import { fileAccess } from '../lib/fileAccess';
 import { formatBytes } from '../lib/format';
 import { DAY_TITLES, folderOf, homeLists, matches, progressOf, progressText, whenOpened } from '../lib/homeList';
 import { checkMissing, linkOf, loadPictures, useRecent, type RecentFile } from '../lib/recent';
-import { startRecovery, useRecovery } from '../lib/recovery';
+import { useRecovery } from '../lib/recovery';
 import { whenKept, type RecoveryCopy } from '../lib/recoveryList';
 import { comboOf, keyLabel, matches as isShortcut } from '../lib/shortcuts';
 import { TOOLS, type Tool, type ToolGroup, type ToolId } from '../lib/tools';
@@ -752,6 +752,3 @@ function HomeDrop() {
     </div>
   );
 }
-
-// Recovery copies are kept from the start (PC; HomeScreen is only drawn there).
-startRecovery();

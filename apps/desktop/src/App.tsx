@@ -40,6 +40,7 @@ import { PreviewSlot } from './components/PreviewPanel';
 import { RailSlot } from './components/PageRail';
 import { TopBar } from './components/TopBar';
 import { BusyOverlay, DefaultAppPrompt, DropOverlay, SelectionBar, StatusBar, Toasts } from './components/Overlays';
+import { startRecovery } from './lib/recovery';
 import { startSession } from './lib/session';
 import { HomeScreen } from './components/HomeScreen';
 import { ShortcutsDialog } from './components/ShortcutsDialog';
@@ -93,6 +94,7 @@ const anyDirty = () => useStore.getState().docs.some((d) => d.dirty);
 function useNativeIntegration(launched: () => void) {
   useEffect(() => {
     if (!isTauri()) {
+      startRecovery();
       void startSession(false);
       const onBeforeUnload = (e: BeforeUnloadEvent) => {
         if (anyDirty()) e.preventDefault();
@@ -122,6 +124,7 @@ function useNativeIntegration(launched: () => void) {
         // The first time: the files open when DreamPDF last quit, unless it was given some.
         if (starting) {
           starting = false;
+          startRecovery();
           await startSession(given);
         }
         launched();
