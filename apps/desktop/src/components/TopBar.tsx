@@ -170,16 +170,21 @@ export function TopBar() {
           <LogoMenu doc={doc} />
           <Divider />
           {/* Home has its own Open a file. */}
-          {!atHome && <Named label="Open" name={name('@max-[44rem]:hidden')} icon={<FolderIcon className="size-icon-lg" />} tip="Open PDFs or images" shortcut="open" onClick={() => pickAndOpen()} />}
+          {/* What comes with a file fades in rather than popping up (Home → file). */}
+          {!atHome && (
+            <span className="anim-fade flex">
+              <Named label="Open" name={name('@max-[44rem]:hidden')} icon={<FolderIcon className="size-icon-lg" />} tip="Open PDFs or images" shortcut="open" onClick={() => pickAndOpen()} />
+            </span>
+          )}
           {doc && (
-            <>
+            <span className="anim-fade flex items-center gap-1">
               <IconButton label="Undo" shortcut="undo" why="Nothing to undo" className="h-9 w-9" disabled={!doc.past.length} onClick={undo}>
                 <UndoIcon className="size-icon-lg" />
               </IconButton>
               <IconButton label="Redo" shortcut="redo" why="Nothing to redo" className="h-9 w-9" disabled={!doc.future.length} onClick={redo}>
                 <RedoIcon className="size-icon-lg" />
               </IconButton>
-            </>
+            </span>
           )}
         </div>
 
@@ -200,7 +205,7 @@ export function TopBar() {
             </Button>
           )}
           {hasPages && (
-            <>
+            <span className="anim-fade flex items-center gap-1">
               <Named
                 label="Find"
                 name={name('@max-[72rem]:hidden')}
@@ -211,7 +216,7 @@ export function TopBar() {
                 onClick={() => (finding && reading ? closeFind() : openFind())}
               />
               <Named label="Print" name={name('@max-[72rem]:hidden')} icon={<PrinterIcon className="size-icon-lg" />} tip="Print" shortcut="print" onClick={() => printActive()} />
-            </>
+            </span>
           )}
           <ToolsButton name={name('@max-[50rem]:hidden')} />
           {doc && <SaveButton doc={doc} />}

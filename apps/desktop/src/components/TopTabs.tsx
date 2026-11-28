@@ -10,6 +10,8 @@ import { ChevronLeftIcon, ChevronRightIcon, FileIcon, LockIcon, MergeIcon, PinIc
 import { Menu } from './parts/Menu';
 import { EASE_OUT, SPEED, reducedMotion } from './parts/motion';
 import { tip } from './parts/tip';
+import { useLeave } from './parts/useLeave';
+import { useListMotion } from './parts/listMotion';
 import { Thumb } from './PageCard';
 import { IconButton, MiddleTruncate, cx } from './ui';
 
@@ -20,12 +22,18 @@ function TopTab({ doc, active: isActive, stop }: { doc: Doc; active: boolean; st
     id: doc.id,
     transition: { duration: SPEED.mid, easing: EASE_OUT },
   });
+  // Closing it: it fades where it was while the others close the gap (useListMotion).
+  const box = useRef<HTMLDivElement | null>(null);
+  useLeave(box, 'fade');
   const n = doc.pages.length;
   const facts = `${n} page${n === 1 ? '' : 's'}${size !== undefined ? ` · ${formatBytes(size)}` : ''}${doc.dirty ? ' · unsaved changes' : ''}`;
 
   return (
     <div
-      ref={setNodeRef}
+      ref={(n) => {
+        setNodeRef(n);
+        box.current = n;
+      }}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cx('relative flex h-8 w-[200px] min-w-[136px] shrink', isDragging && 'z-10')}
     >
@@ -140,6 +148,7 @@ export function TopTabs() {
   const atHome = useStore((s) => s.place === 'home');
   const strip = useRef<HTMLDivElement>(null);
   const over = useOverflow(strip, docs.length);
+  useListMotion(strip, docs.map((d) => d.id), 'data-doc-id', 'x');
   const drag = useTabDrag('x');
   const bar = useMenuAt();
 
