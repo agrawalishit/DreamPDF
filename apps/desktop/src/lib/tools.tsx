@@ -3,7 +3,7 @@ import { docFileName, exportPages, pickAndInsert } from '../actions';
 import {
   BookIcon,
   CompressIcon,
-  CopyIcon,
+  DuplicateIcon,
   CropIcon,
   DropletIcon,
   ExtractIcon,
@@ -139,7 +139,7 @@ const ENTRIES = {
     hint: (w) => `Rotate ${w} right`, run: onTargets((s, t) => s.rotate(t, 90)),
   },
   duplicate: {
-    name: 'Duplicate', shortName: 'Duplicate', group: 'arrange', icon: CopyIcon, needs: 'pages', views: ['pages'], place: 'view', shortcut: 'duplicate',
+    name: 'Duplicate', shortName: 'Duplicate', group: 'arrange', icon: DuplicateIcon, needs: 'pages', views: ['pages'], place: 'view', shortcut: 'duplicate',
     hint: (w) => `Duplicate ${w}`, run: onTargets((s, t) => s.duplicate(t)),
   },
   insertPages: {
