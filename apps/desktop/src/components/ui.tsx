@@ -3,7 +3,7 @@ import { IS_PHONE } from '../lib/phone';
 import { keyLabel } from '../lib/shortcuts';
 import { CheckIcon, PinIcon, XIcon } from './icons';
 import { useFocusInside, useLayer } from './parts/layers';
-import { SPEED } from './parts/motion';
+import { SPEED, growFromPress } from './parts/motion';
 import { splitKeys, tip as tipAttrs, type TipOptions } from './parts/tip';
 import { useLeave } from './parts/useLeave';
 
@@ -304,6 +304,10 @@ export function Dialog({
   const backdrop = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useLeave(backdrop, 'fade', { key: 'dialog', ms: SPEED.mid });
+  // It comes from the button that opened it.
+  useLayoutEffect(() => {
+    if (panel.current && !IS_PHONE) growFromPress(panel.current);
+  }, []);
   useLayer(true, onClose, panel);
   useFocusInside(panel);
 

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { DndContext, closestCenter } from '@dnd-kit/core';
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
@@ -12,6 +12,9 @@ import { EASE_OUT, SPEED } from './parts/motion';
 import { Thumb } from './PageCard';
 import { Button, IconButton, MiddleTruncate, cx } from './ui';
 import { tip } from './parts/tip';
+import { useSlide } from './parts/useSlide';
+import { useLeave } from './parts/useLeave';
+import { useListMotion } from './parts/listMotion';
 
 /** Dragging the edge narrower than this hides the panel. */
 const HIDE_AT = 40;
@@ -31,6 +34,9 @@ function DocTab({ doc, active: isActive, stop, narrow }: { doc: Doc; active: boo
     id: doc.id,
     transition: { duration: SPEED.mid, easing: EASE_OUT },
   });
+  // Closing it: it fades where it was while the others close the gap (useListMotion).
+  const box = useRef<HTMLLIElement | null>(null);
+  useLeave(box, 'fade');
   const facts = `${n} page${n === 1 ? '' : 's'}${size !== undefined ? ` · ${formatBytes(size)}` : ''}${doc.dirty ? ' · unsaved changes' : ''}`;
 
   const look = cx(
@@ -56,7 +62,7 @@ function DocTab({ doc, active: isActive, stop, narrow }: { doc: Doc; active: boo
   );
 
   return (
-    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cx('relative', isDragging && 'z-10')}>
+    <li ref={(n) => { setNodeRef(n); box.current = n; }} style={{ transform: CSS.Transform.toString(transform), transition }} className={cx('relative', isDragging && 'z-10')}>
       <div
         role="tab"
         data-tab
@@ -178,10 +184,21 @@ export function Sidebar() {
     setLiveState(w);
   };
   const startRef = useRef<{ x: number; w: number } | null>(null);
+  // A drag that hid the panel already showed it gone: nothing left to slide.
+  const dragHid = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
+  const leaving = useSlide(content, open, 'left', dragHid.current);
+  useLayoutEffect(() => {
+    dragHid.current = false;
+  });
+  // The width it had, for sliding out after its room is gone.
+  const lastShown = useRef(width);
   const files = docs.filter((d) => d.kind === 'file');
   const merges = docs.filter((d) => d.kind === 'merge');
   const ordered = [...files, ...merges];
   const drag = useTabDrag('y');
+  const tabList = useRef<HTMLDivElement>(null);
+  useListMotion(tabList, ordered.map((d) => d.id), 'data-doc-id', 'y');
 
   const onHandleDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -203,7 +220,10 @@ export function Sidebar() {
     setLive(null);
     document.body.style.cursor = '';
     if (w === null) return;
-    if (w < HIDE_AT) return setSidebarOpen(false);
+    if (w < HIDE_AT) {
+      dragHid.current = true;
+      return setSidebarOpen(false);
+    }
     useSideTabs.getState().setNarrow(w < NARROW_AT);
     if (w >= NARROW_AT) setSidebarWidth(w);
   };
@@ -213,6 +233,7 @@ export function Sidebar() {
   const narrow = resizing ? live < NARROW_AT : narrowSaved;
   const full = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, live ?? width));
   const shown = resizing ? (live < HIDE_AT ? 0 : narrow ? NARROW : full) : open ? (narrow ? NARROW : width) : 0;
+  if (shown) lastShown.current = shown;
 
   const list = (title: string, items: Doc[]) => (
     <DndContext sensors={drag.sensors} collisionDetection={closestCenter} modifiers={drag.modifiers} onDragStart={drag.onDragStart} onDragEnd={drag.onDragEnd} onDragCancel={drag.onDragCancel}>
@@ -248,19 +269,22 @@ export function Sidebar() {
     <aside
       aria-label="Open files"
       aria-hidden={shown === 0}
-      className={cx('relative shrink-0 overflow-hidden', !resizing && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
+      // Its room changes once, at once; only the content's picture slides (useSlide), so the page
+      // beside it is laid out and drawn once rather than on every frame.
+      className={cx('relative shrink-0', leaving ? 'z-20 overflow-visible' : 'overflow-hidden')}
       style={{ width: shown === 0 ? 0 : shown + GAP }}
     >
-      {/* Fixed-width content so text doesn't reflow while the panel animates. */}
       <div
-        className="@container flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card"
-        style={{ width: narrow ? NARROW : Math.max(shown, SIDEBAR_MIN) }}
+        ref={content}
+        inert={leaving || undefined}
+        className={cx('@container flex h-full flex-col overflow-hidden rounded-xl border border-line bg-panel shadow-card', leaving && 'absolute inset-y-0 left-0')}
+        style={{ width: narrow ? NARROW : Math.max(leaving ? lastShown.current : shown, SIDEBAR_MIN) }}
         onContextMenu={(e) => {
           e.preventDefault();
           bar.open({ x: e.clientX, y: e.clientY });
         }}
       >
-        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1 pb-2" data-tab-list style={narrow ? { scrollbarWidth: 'none' } : undefined}>
+        <div ref={tabList} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto pt-1 pb-2" data-tab-list style={narrow ? { scrollbarWidth: 'none' } : undefined}>
           <div className={cx('pt-1 pb-1.5', narrow ? 'grid place-items-center' : 'px-2')}>
             {narrow ? (
               <IconButton label="Add files" tip="Open PDFs or images" shortcut="open" className="h-9 w-9 text-accent-700 dark:text-accent-300" onClick={() => pickAndOpen()}>

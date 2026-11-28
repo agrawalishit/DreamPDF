@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import { usePref } from '../lib/prefs';
 import { cx } from './ui';
 import { tip } from './parts/tip';
+import { useSlide } from './parts/useSlide';
 
 const GAP = 8;
 
@@ -49,14 +50,24 @@ export function SideSlot({
   const startRef = useRef<{ x: number; w: number } | null>(null);
   const [seenKey, setSeenKey] = useState(instantKey);
   const [instant, setInstant] = useState(false);
+  // A drag that hid the panel already showed it gone: nothing left to slide.
+  const dragHid = useRef(false);
+  const content = useRef<HTMLDivElement>(null);
+  const leaving = useSlide(content, show, left ? 'left' : 'right', instant || seenKey !== instantKey || dragHid.current);
+  useLayoutEffect(() => {
+    dragHid.current = false;
+  });
+  // The width it had, for sliding out after its room is gone.
+  const lastShown = useRef(width);
   if (seenKey !== instantKey) {
     setSeenKey(instantKey);
     setInstant(true);
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!instant) return;
-    const raf = requestAnimationFrame(() => setInstant(false));
-    return () => cancelAnimationFrame(raf);
+    // A timer, not a frame: a window that isn't drawn runs no frames.
+    const t = window.setTimeout(() => setInstant(false), 50);
+    return () => window.clearTimeout(t);
   }, [instant]);
 
   const onDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -78,23 +89,33 @@ export function SideSlot({
     setLive(null);
     document.body.style.cursor = '';
     if (w === null) return;
-    if (w < collapseAt) onHide();
-    else onWidth(w);
+    if (w < collapseAt) {
+      dragHid.current = true;
+      onHide();
+    } else onWidth(w);
   };
 
   const resizing = live !== null;
   const shown = resizing ? (live < collapseAt ? 0 : Math.min(max, Math.max(min, live))) : show ? width : 0;
-  const inner = Math.max(shown, min);
+  if (shown) lastShown.current = shown;
+  const inner = Math.max(leaving ? lastShown.current : shown, min);
 
   return (
+    // Its room changes once, at once; only the content's picture slides (useSlide), so the page
+    // beside it is laid out and drawn once rather than on every frame.
     <div
-      className={cx('relative shrink-0 overflow-hidden', !resizing && !instant && 'transition-[width] duration-slow ease-[var(--ease-out)]')}
+      className={cx('relative shrink-0', leaving ? 'z-20 overflow-visible' : 'overflow-hidden')}
       // Placed by CSS order, so changing sides doesn't remount the panel.
       style={{ width: shown ? shown + GAP : 0, order: left ? -1 : undefined }}
       aria-hidden={!shown}
     >
-      <div className={cx('h-full', left ? 'pr-2' : 'pl-2')} style={{ width: inner + GAP }}>
-        {(show || resizing) && children(inner)}
+      <div
+        ref={content}
+        inert={leaving || undefined}
+        className={cx('h-full', left ? 'pr-2' : 'pl-2', leaving && cx('absolute inset-y-0', left ? 'left-0' : 'right-0'))}
+        style={{ width: inner + GAP }}
+      >
+        {(show || resizing || leaving) && children(inner)}
       </div>
       {(shown > 0 || resizing) && (
         <div
