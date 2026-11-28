@@ -198,7 +198,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     if (!el || !target) return;
     // Page top sits just below the top edge; the browser clamps the last page to the bottom.
     el.scrollTop = target.offsetTop - GAP;
-    useStore.getState().setReadIndex(i, doc.id);
+    useStore.getState().setReadIndex(rowStart(layout.current.rows, layout.current.rowOf, i), doc.id);
   }, [doc.id]);
 
   /**
@@ -401,7 +401,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       const y = b * (at.left ?? info.view[0] ?? 0) + d * at.top + f;
       pending.current = null;
       el.scrollTop = target.offsetTop + Math.max(0, Math.min(vp.height, y)) * (target.offsetHeight / vp.height) - GAP;
-      useStore.getState().setReadIndex(i, docId);
+      useStore.getState().setReadIndex(rowStart(layout.current.rows, layout.current.rowOf, i), docId);
       return;
     }
     pending.current = i;
