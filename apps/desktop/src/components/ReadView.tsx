@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as RMouseEvent, type PointerEvent as RPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import * as pdfjs from 'pdfjs-dist';
 import { ERASER_CURSOR, toolCursor } from '../lib/toolCursor';
@@ -16,6 +16,7 @@ import { readerPlaces, readerReady } from '../lib/viewTransition';
 import { SearchHits } from './SearchHits';
 import { useDocTrim } from '../lib/trim';
 import { useReading } from '../lib/reading';
+import { fitZoom, pageNear, rowIndex, rowStart, rowsOf, stepRow, useSpread } from '../lib/spread';
 import { trimSelection } from '../lib/trimSelection';
 import { addBlankPage, copyPageImage, savePageImage, savePagePdf } from '../pageTools';
 import { CopyIcon, CropIcon, ExtractIcon, ImageDownIcon, ImageIcon, PlusIcon, RotateLeftIcon, RotateRightIcon } from './icons';
@@ -140,6 +141,12 @@ export function ReadView({ doc }: { doc: Doc }) {
   const trim = useDocTrim(doc.id);
   // Page colour for reading (phone: normal, sepia or dark; index.css `.tone-*`).
   const tone = useReading((s) => s.tone);
+  // One page under another, or two side by side (PC, per file; lib/spread.ts).
+  const spread = useSpread(doc);
+  const rows = useMemo(() => rowsOf(pages.length, spread), [pages.length, spread]);
+  const rowOf = useMemo(() => rowIndex(rows), [rows]);
+  const layout = useRef({ rows, rowOf, spread });
+  layout.current = { rows, rowOf, spread };
 
   // ---- page geometry -----------------------------------------------------
   const [infos, setInfos] = useState<Record<string, PageInfo>>({});
@@ -220,14 +227,28 @@ export function ReadView({ doc }: { doc: Doc }) {
 
   // ---- fit width / fit page -------------------------------------------------
   const fitPageIndex = useRef(place.current?.fitPage ?? doc.readIndex);
+
+  // One page ⇄ two pages: the page being read stays in view (and is the one fitted).
+  const shownSpread = useRef(spread);
+  useLayoutEffect(() => {
+    if (shownSpread.current === spread) return;
+    shownSpread.current = spread;
+    const i = useStore.getState().docs.find((d) => d.id === docId)?.readIndex ?? 0;
+    fitPageIndex.current = i;
+    pending.current = i;
+    place.current = null;
+    goTo(i);
+  }, [spread, docId, goTo]);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!el || !fit || !ready) return;
     const apply = () => {
       const availW = el.clientWidth - PAD * 2;
       const page = sizes[Math.min(fitPageIndex.current, sizes.length - 1)];
-      const z =
-        fit === 'width' || !page
+      const z = spread !== 'single'
+        // Two pages: the pair fills the room.
+        ? fitZoom(fit, rows, sizes, { width: availW, height: el.clientHeight - GAP * 2 }, GAP, rowOf[fitPageIndex.current] ?? 0)
+        : fit === 'width' || !page
           ? availW / (maxWidth * (fit === 'width' && trim ? trim.x1 - trim.x0 : 1))
           : Math.min(availW / page.width, (el.clientHeight - GAP * 2) / page.height);
       const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
@@ -246,7 +267,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     return () => ro.disconnect();
     // sizes are derived from infos
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit, maxWidth, ready, infos, trim]);
+  }, [fit, maxWidth, ready, infos, trim, rows]);
 
   // Trimmed margins: the text starts at the left edge.
   useLayoutEffect(() => {
@@ -273,9 +294,13 @@ export function ReadView({ doc }: { doc: Doc }) {
     if (!el) return;
     const box = el.getBoundingClientRect();
     let best = 0;
-    pageEls.current.forEach((p, i) => {
-      if (p && p.getBoundingClientRect().top <= clientY) best = i;
-    });
+    if (layout.current.spread !== 'single') {
+      best = pageNear(pageEls.current.map((p) => p?.getBoundingClientRect() ?? null), layout.current.rows, clientX, clientY);
+    } else {
+      pageEls.current.forEach((p, i) => {
+        if (p && p.getBoundingClientRect().top <= clientY) best = i;
+      });
+    }
     const r = pageEls.current[best]?.getBoundingClientRect();
     if (!r) return;
     anchor.current = {
@@ -344,7 +369,7 @@ export function ReadView({ doc }: { doc: Doc }) {
       fx: (el.scrollLeft - t.offsetLeft) / Math.max(1, t.offsetWidth),
       zoom: z.zoom,
       fit: z.fit,
-      readId: pages[read]?.id ?? pages[top]!.id,
+      readId: pages[rowStart(layout.current.rows, layout.current.rowOf, read)]?.id ?? pages[top]!.id,
     };
   }, [docId]);
 
@@ -428,6 +453,8 @@ export function ReadView({ doc }: { doc: Doc }) {
           if (p && p.offsetTop <= probe) current = i;
           if (p && p.offsetTop <= el.scrollTop) topIdx = i;
         });
+        // Of a pair, the left page is the one being read.
+        current = rowStart(layout.current.rows, layout.current.rowOf, current);
         useStore.getState().setReadIndex(current, docId);
         const t = pageEls.current[topIdx];
         if (t) {
@@ -530,6 +557,11 @@ export function ReadView({ doc }: { doc: Doc }) {
   }, [zoomAround, docId]);
 
   // ---- keyboard -------------------------------------------------------------
+  /** The next or previous page, or pair of pages. */
+  const stepPage = useCallback((i: number, dir: 1 | -1, last: number) => {
+    const { rows, rowOf, spread } = layout.current;
+    return spread === 'single' ? Math.min(last, Math.max(0, i + dir)) : stepRow(rows, rowOf, i, dir);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
@@ -555,8 +587,8 @@ export function ReadView({ doc }: { doc: Doc }) {
       else if (is('fitWidth')) act(() => fitTo('width'));
       else if (is('scrollDown')) act(() => (el.scrollTop += ARROW_STEP));
       else if (is('scrollUp')) act(() => (el.scrollTop -= ARROW_STEP));
-      else if (is('nextPage')) act(() => goTo(Math.min(last, i + 1)));
-      else if (is('prevPage')) act(() => goTo(Math.max(0, i - 1)));
+      else if (is('nextPage')) act(() => goTo(stepPage(i, 1, last)));
+      else if (is('prevPage')) act(() => goTo(stepPage(i, -1, last)));
       // Space waits until it's let go, in case it's held to drag the page (SpacePan).
       else if (!IS_PHONE && /Space$/.test(c ?? '') && (is('screenDown') || is('screenUp'))) return;
       else if (is('screenDown')) act(() => (el.scrollTop += el.clientHeight * 0.9));
@@ -579,7 +611,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [goTo, zoomAround, fitTo, jumpTo, docId]);
+  }, [goTo, zoomAround, fitTo, jumpTo, docId, stepPage]);
 
   // Expose navigation to the toolbar/status bar (page box, zoom buttons).
   useEffect(() => {
@@ -597,6 +629,10 @@ export function ReadView({ doc }: { doc: Doc }) {
         readerPlaces.delete(docId);
       }
       goTo(i);
+    };
+    api.step = (dir) => {
+      const d = useStore.getState().docs.find((x) => x.id === docId);
+      if (d) api.goTo!(stepPage(d.readIndex, dir, d.pages.length - 1));
     };
     api.jumpTo = jumpTo;
     api.spot = spotNow;
@@ -659,13 +695,16 @@ export function ReadView({ doc }: { doc: Doc }) {
       };
     };
     api.pageContext = (id) => contextOf(live.current.pages.findIndex((p) => p.id === id));
-    api.pageAt = (_x, y) => {
+    api.pageAt = (x, y) => {
       let best = -1;
       let bestGap = Infinity;
       pageEls.current.forEach((el, i) => {
         if (!el || i >= live.current.pages.length) return;
         const r = el.getBoundingClientRect();
-        const gap = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+        // Pages side by side: across counts too.
+        const dx = layout.current.spread === 'single' ? 0 : x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+        const gap = Math.hypot(dx, dy);
         if (gap < bestGap) {
           bestGap = gap;
           best = i;
@@ -686,7 +725,7 @@ export function ReadView({ doc }: { doc: Doc }) {
     return () => {
       apis.delete(docId);
     };
-  }, [goTo, zoomAround, fitTo, docId, jumpTo, spotNow, restore, noteHere]);
+  }, [goTo, zoomAround, fitTo, docId, jumpTo, spotNow, restore, noteHere, stepPage]);
 
   // ---- hand and pointer tools: drag the page to pan --------------------------
   const pan = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
@@ -742,6 +781,8 @@ export function ReadView({ doc }: { doc: Doc }) {
   const [menu, setMenu] = useState<{ x: number; y: number; index: number; text: string } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const menuRef = useDismiss(!!menu, closeMenu);
+  // Pages side by side: a blank page is added after the pair, not between its pages.
+  const gapAfter = (i: number) => spread === 'single' || rows[rowOf[i] ?? 0]?.at(-1) === i;
   const openMenu = useCallback((e: RMouseEvent, index: number) => {
     e.preventDefault();
     // On a phone, holding a page means selecting text, not this menu.
@@ -776,26 +817,57 @@ export function ReadView({ doc }: { doc: Doc }) {
         className={cx('mx-auto flex w-fit min-w-full flex-col items-center transition-opacity duration-slow', ready ? 'opacity-100' : 'opacity-0')}
         style={{ padding: PADDING, gap: GAP }}
       >
-        {pages.map((p, i) => (
-          <ReaderPage
-            key={p.id}
-            ref={(el) => {
-              pageEls.current[i] = el;
-            }}
-            docId={doc.id}
-            page={p}
-            index={i}
-            source={sources.get(p.sourceId)}
-            info={infoFor(p)}
-            zoom={zoom}
-            tool={tool}
-            root={scrollRef}
-            numbers={doc.numbers}
-            watermark={doc.watermark}
-            count={pages.length}
-            onMenu={openMenu}
-          />
-        ))}
+        {spread === 'single'
+          ? pages.map((p, i) => (
+            <ReaderPage
+              key={p.id}
+              ref={(el) => {
+                pageEls.current[i] = el;
+              }}
+              docId={doc.id}
+              page={p}
+              index={i}
+              source={sources.get(p.sourceId)}
+              info={infoFor(p)}
+              zoom={zoom}
+              tool={tool}
+              root={scrollRef}
+              numbers={doc.numbers}
+              watermark={doc.watermark}
+              count={pages.length}
+              onMenu={openMenu}
+              gapAfter={gapAfter(i)}
+            />
+            ))
+          : rows.map((row) => (
+              // A pair of pages side by side. Not positioned, so every page measures from the same parent.
+              <div key={pages[row[0]!]!.id} className="flex items-start" style={{ gap: GAP }}>
+                {row.map((i) => {
+                  const p = pages[i]!;
+                  return (
+                  <ReaderPage
+                    key={p.id}
+                    ref={(el) => {
+                      pageEls.current[i] = el;
+                    }}
+                    docId={doc.id}
+                    page={p}
+                    index={i}
+                    source={sources.get(p.sourceId)}
+                    info={infoFor(p)}
+                    zoom={zoom}
+                    tool={tool}
+                    root={scrollRef}
+                    numbers={doc.numbers}
+                    watermark={doc.watermark}
+                    count={pages.length}
+                    onMenu={openMenu}
+                    gapAfter={gapAfter(i)}
+                  />
+                  );
+                })}
+              </div>
+            ))}
       </div>
     </div>
     {!IS_PHONE && <SpacePan scroller={scrollRef} docId={doc.id} />}
@@ -893,6 +965,8 @@ function PageGap({ at, height }: { at: number; height: number }) {
 /** Imperative hooks for the toolbar and status bar while the reader is mounted. */
 interface ReaderApi {
   goTo: (i: number) => void;
+  /** To the next or previous page, or pair of pages in two-page view. */
+  step: (dir: 1 | -1) => void;
   zoomTo: (z: number) => void;
   /** Zoom keeping a point on screen where it is. */
   zoomAt: (z: number, clientX: number, clientY: number) => void;
@@ -952,6 +1026,8 @@ interface PageProps {
   watermark?: WatermarkOptions;
   count: number;
   onMenu: (e: RMouseEvent, index: number) => void;
+  /** Show the add-a-blank-page line below it. */
+  gapAfter: boolean;
 }
 
 /** Top-left and size of a text box being dragged out, in visible page points. */
@@ -959,7 +1035,7 @@ const HOVER_COLOR = '#8b3dff';
 const DEFAULT_BOX = { width: 200, height: 70 };
 const MIN_DRAG_PX = 8;
 
-const ReaderPage = memo(function ReaderPage({ ref, docId, page, index, source, info, zoom, tool, root, numbers, watermark, count, onMenu }: PageProps) {
+const ReaderPage = memo(function ReaderPage({ ref, docId, page, index, source, info, zoom, tool, root, numbers, watermark, count, onMenu, gapAfter }: PageProps) {
   const rotation = totalRotation(info, page.rotation);
   const vp = viewport(info, rotation);
   const width = vp.width * zoom;
@@ -1045,7 +1121,7 @@ const ReaderPage = memo(function ReaderPage({ ref, docId, page, index, source, i
       {numbers && <NumberOverlay opts={numbers} index={index} count={count} width={vp.width} height={vp.height} />}
       <DrawLayer page={page} info={info} rotation={rotation} zoom={zoom} tool={tool} root={root} />
       {watermark && <WatermarkOverlay opts={watermark} width={vp.width} height={vp.height} />}
-      <PageGap at={index + 1} height={GAP} />
+      {gapAfter && <PageGap at={index + 1} height={GAP} />}
     </div>
   );
 });
