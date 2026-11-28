@@ -11,7 +11,7 @@ import { Button, Divider, Segmented, cx, type MenuItem } from './ui';
 import { PageNav, ThumbControls, ZoomControls } from './ViewControls';
 
 /** What a bar gives up, one after the other, until it fits; `hide` puts one more tool into the More menu. */
-type Give = 'slider' | 'names' | 'words' | 'arrows' | 'fit' | 'zoom' | 'hide';
+type Give = 'slider' | 'names' | 'words' | 'arrows' | 'style' | 'fit' | 'zoom' | 'hide' | 'total';
 
 /** The bar's measure: which things it has given up at the level that fits. */
 function useGiving(order: Give[], key: string) {
@@ -125,19 +125,21 @@ function PagesBar() {
   );
 }
 
-const READ_GIVE: Give[] = ['names', 'words', 'arrows', 'zoom', ...Array.from({ length: MARK_HIDEABLE }, () => 'hide' as const)];
+const READ_GIVE: Give[] = ['names', 'words', 'arrows', 'style', 'zoom', ...Array.from({ length: MARK_HIDEABLE }, () => 'hide' as const), 'total'];
 
 /** Read: marking tools with the chosen one's colour beside them, then the page and the zoom. */
 function ReadBar({ doc }: { doc: Doc }) {
-  const { ref, gave, hidden } = useGiving(READ_GIVE, `read ${String(doc.pages.length).length}`);
+  // Without its reserved room the colour options' width depends on the tool, so the tool is part of the measure.
+  const tool = useStore((s) => s.tool);
+  const { ref, gave, hidden } = useGiving(READ_GIVE, `read ${String(doc.pages.length).length} ${tool}`);
   return (
     <div ref={ref} className={bar}>
       <ViewSwitch view="read" words={!gave('words')} />
       <Divider />
       <MarkTools named={!gave('names')} hidden={hidden} />
-      <ToolStyle />
+      <ToolStyle reserve={!gave('style')} />
       {room}
-      <PageNav doc={doc} arrows={!gave('arrows')} />
+      <PageNav doc={doc} arrows={!gave('arrows')} total={!gave('total')} />
       <Divider />
       <ZoomControls buttons={!gave('zoom')} />
     </div>

@@ -252,7 +252,8 @@ export function MarkTools({ named, hidden }: { named: boolean; hidden: number })
 }
 
 /** The chosen tool's colour and thickness. Its place is kept when there is nothing to choose, so nothing moves. */
-export function ToolStyle() {
+/** `reserve`: keep the room for the widest options, so switching tools doesn't move what follows. */
+export function ToolStyle({ reserve = true }: { reserve?: boolean }) {
   const tool = useStore((s) => s.tool);
   const pen = useStore((s) => s.penColor);
   const highlight = useStore((s) => s.highlightColor);
@@ -260,7 +261,7 @@ export function ToolStyle() {
   const { setInkColor, setShapeStyle } = useStore.getState();
   const color = tool === 'highlighter' ? highlight : pen;
   return (
-    <div className="flex w-[9.75rem] shrink-0 items-center">
+    <div className={cx('flex shrink-0 items-center', reserve && 'w-[9.75rem]')}>
       {INK.includes(tool) && (
         <div key="ink" className="anim-fade flex items-center border-l border-line-strong pl-1.5">
           <ColorPicker label={`${T[tool].name} colour`} value={color} palette={tool === 'highlighter' ? 'highlight' : 'ink'} onChange={setInkColor} />

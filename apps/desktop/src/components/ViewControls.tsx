@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keyHint } from '../lib/shortcuts';
 import { THUMB_MAX, THUMB_MIN, ZOOM_MAX, ZOOM_MIN, nextZoomStep, useStore, type Doc } from '../store';
 import { BookIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ColumnsIcon, DropletIcon, FitPageIcon, FitWidthIcon, MinusIcon, MoonIcon, PlusIcon, RulerIcon, SunIcon, ZoomIcon } from './icons';
-import { rowIndex, rowsOf, setSpread, stepRow, useSpread, type Spread } from '../lib/spread';
+import { rowIndex, rowsOf, setSpread, spreadOf, stepRow, useSpread, useSpreads, type Spread } from '../lib/spread';
 import { useReading, type PageTone } from '../lib/reading';
 import { IS_PHONE } from '../lib/phone';
 import { MenuButton } from './parts/Menu';
@@ -11,11 +11,12 @@ import { readerApi } from './ReadView';
 import { IconButton, type MenuItem } from './ui';
 
 /** The page being read: shows its number, and Enter goes to the one typed. */
-function PageBox({ doc }: { doc: Doc }) {
+/** `total`: "/ 48" beside the box; a short bar leaves it to the hover text. */
+function PageBox({ doc, total = true }: { doc: Doc; total?: boolean }) {
   const [text, setText] = useState(String(doc.readIndex + 1));
   useEffect(() => setText(String(doc.readIndex + 1)), [doc.readIndex]);
   return (
-    <label className="flex shrink-0 items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-muted tabular-nums" {...tip('Type a page number and press Enter')}>
+    <label className="flex shrink-0 items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-muted tabular-nums" {...tip(total ? 'Type a page number and press Enter' : `Page ${doc.readIndex + 1} of ${doc.pages.length}`, total ? undefined : { more: 'Type a page number and press Enter' })}>
       <input
         aria-label="Page number"
         inputMode="numeric"
@@ -32,12 +33,12 @@ function PageBox({ doc }: { doc: Doc }) {
         onBlur={() => setText(String(doc.readIndex + 1))}
         className="h-8 w-11 rounded-md border border-line-strong bg-canvas text-center text-[13px] text-ink tabular-nums outline-none focus:border-accent-500 focus:ring-2 focus:ring-accent-500/25"
       />
-      / {doc.pages.length}
+      {total && `/ ${doc.pages.length}`}
     </label>
   );
 }
 
-export function PageNav({ doc, arrows }: { doc: Doc; arrows: boolean }) {
+export function PageNav({ doc, arrows, total = true }: { doc: Doc; arrows: boolean; total?: boolean }) {
   const last = doc.pages.length - 1;
   const spread = useSpread(doc);
   // Two pages: the arrows go a pair at a time.
@@ -51,7 +52,7 @@ export function PageNav({ doc, arrows }: { doc: Doc; arrows: boolean }) {
           <ChevronLeftIcon className="size-icon-md" />
         </IconButton>
       )}
-      <PageBox doc={doc} />
+      <PageBox doc={doc} total={total} />
       {arrows && (
         <IconButton label="Next page" shortcut="nextPage" why="This is the last page" disabled={next(1) === doc.readIndex} onClick={() => go(1)}>
           <ChevronRightIcon className="size-icon-md" />
@@ -76,14 +77,17 @@ const TONES: { value: PageTone; label: string; icon: React.ReactNode }[] = [
  * How pages are shown in the reader: one or two side by side (this file only), and their
  * colour (every file; also in Settings → Reading). Only the screen changes, never the file.
  */
+/** One or two pages, then the page colour: the Page view menu, or the end of the zoom menu when the bar is short. */
+const pageViewItems = (doc: Doc, spread: Spread, tone: PageTone): (MenuItem | 'sep')[] => [
+  ...SPREADS.map((v) => ({ label: v.label, icon: v.icon, checked: spread === v.value, onSelect: () => setSpread(doc, v.value) })),
+  'sep',
+  ...TONES.map((v) => ({ label: v.label, icon: v.icon, checked: tone === v.value, onSelect: () => useReading.getState().setTone(v.value) })),
+];
+
 export function PageViewMenu({ doc }: { doc: Doc }) {
   const spread = useSpread(doc);
   const tone = useReading((r) => r.tone);
-  const items = (): (MenuItem | 'sep')[] => [
-    ...SPREADS.map((v) => ({ label: v.label, icon: v.icon, checked: spread === v.value, onSelect: () => setSpread(doc, v.value) })),
-    'sep',
-    ...TONES.map((v) => ({ label: v.label, icon: v.icon, checked: tone === v.value, onSelect: () => useReading.getState().setTone(v.value) })),
-  ];
+  const items = () => pageViewItems(doc, spread, tone);
   return (
     <MenuButton items={items} align="end" menuLabel="Page view" aria-label="Page view" tip="Page view" more="One or two pages, and white, sepia or dark pages" className="w-11 gap-0.5 px-0">
       {SPREADS.find((v) => v.value === spread)!.icon}
@@ -98,6 +102,10 @@ const zoomTo = (z: number) => (readerApi.zoomTo ? readerApi.zoomTo(z) : useStore
 /** Zoom, with everything about how pages fit in its menu. Draws again by itself: zooming must not redraw the bar. */
 export function ZoomControls({ buttons }: { buttons: boolean }) {
   const doc = useStore((s) => (s.place === 'home' ? undefined : s.docs.find((d) => d.id === s.activeId)));
+  // A short bar folds the Page view button into this menu (with the zoom buttons already gone).
+  const pageView = !!doc && !IS_PHONE;
+  const spread = useSpreads((s) => (doc ? spreadOf(s.byKey, doc) : 'single'));
+  const tone = useReading((r) => r.tone);
   const zoom = useStore((s) => s.zoom);
   const fit = useStore((s) => s.fit);
   const rulers = useStore((s) => s.rulers);
@@ -115,10 +123,11 @@ export function ZoomControls({ buttons }: { buttons: boolean }) {
       shortcut: keyHint('toggleRulers'),
       onSelect: () => useStore.getState().setRulers(!rulers),
     },
+    ...(pageView && !buttons ? (['sep', ...pageViewItems(doc!, spread, tone)] as const) : []),
   ];
   return (
     <div role="group" aria-label="Zoom" className="flex shrink-0 items-center gap-0.5">
-      {doc && !IS_PHONE && <PageViewMenu doc={doc} />}
+      {pageView && buttons && <PageViewMenu doc={doc!} />}
       {buttons && (
         <IconButton label="Zoom out" shortcut="zoomOut" disabled={zoom <= ZOOM_MIN} onClick={() => zoomTo(nextZoomStep(zoom, -1))}>
           <MinusIcon className="size-icon-md" />

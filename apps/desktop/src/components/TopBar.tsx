@@ -134,6 +134,7 @@ export function TopBar() {
   const railOpen = useStore((s) => s.railOpen);
   const update = useStore((s) => s.update);
   const atHome = useStore((s) => s.place === 'home');
+  const anyOpen = useStore((s) => s.docs.length > 0);
   const finding = useFind((s) => s.open);
   const names = usePref('toolNames');
   const { undo, redo, setSidebarOpen, setPreviewOpen, setRailOpen } = useStore.getState();
@@ -163,7 +164,8 @@ export function TopBar() {
           {tabsOnTop ? (
             panelButton
           ) : (
-            <IconButton label={sidebarOpen ? 'Hide files panel' : 'Show files panel'} className="h-9 w-9" pressed={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>
+            // No file open, no files panel: nothing for it to show.
+            anyOpen && <IconButton label={sidebarOpen ? 'Hide files panel' : 'Show files panel'} className="h-9 w-9" pressed={sidebarOpen} onClick={() => setSidebarOpen(!sidebarOpen)}>
               <SidebarIcon className="size-icon-lg" />
             </IconButton>
           )}
