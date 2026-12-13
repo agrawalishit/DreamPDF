@@ -148,5 +148,6 @@ function ReadBar({ doc }: { doc: Doc }) {
 
 /** The second bar: the view, then that view's own tools. */
 export function DocToolbar({ doc }: { doc: Doc }) {
-  return <div className="shrink-0 border-b border-line bg-panel">{doc.view === 'read' && doc.pages.length > 0 ? <ReadBar doc={doc} /> : <PagesBar />}</div>;
+  // Above the page below it: its menus open over the page (the faded-in colour options are their own layer, so their z-index alone can't).
+  return <div className="relative z-20 shrink-0 border-b border-line bg-panel">{doc.view === 'read' && doc.pages.length > 0 ? <ReadBar doc={doc} /> : <PagesBar />}</div>;
 }
